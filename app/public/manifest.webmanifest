@@ -1,0 +1,18 @@
+{
+  "background_color": "#F6F7FB",
+  "description": "Rav Link CRM \u2014 qualified leads only. Pipeline, lead detail and instant A-lead alerts.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "any",
+      "src": "/icons/icon.svg",
+      "type": "image/svg+xml"
+    }
+  ],
+  "name": "Rav Link CRM",
+  "scope": "/",
+  "short_name": "RL CRM",
+  "start_url": "/",
+  "theme_color": "#101A33"
+}

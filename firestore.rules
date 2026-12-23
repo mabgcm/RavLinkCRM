@@ -1,0 +1,44 @@
+rules_version = '2';
+
+// Rav Link CRM — tenant isolation.
+// A signed-in user can read/write ONLY the tenant named in their own
+// users/{uid} membership doc. Tenant docs and membership docs are managed
+// from the Firebase console / admin SDK (which bypasses these rules).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function membership() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isTenantMember(tenantId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && membership().tenantId == tenantId;
+    }
+
+    // Membership doc: a user may read only their own. No client writes —
+    // membership is granted from the console so nobody can self-assign a tenant.
+    match /users/{userId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow write: if false;
+    }
+
+    // Tenant root doc: members may read it (service areas, services, settings).
+    match /tenants/{tenantId} {
+      allow read: if isTenantMember(tenantId);
+      allow write: if false;
+
+      // Everything under the tenant — leads and their activities, calls,
+      // channelLogs, duplicateFlags — is readable/writable by that tenant's
+      // members only. Cloud Functions use the Admin SDK and bypass rules.
+      match /{document=**} {
+        allow read, write: if isTenantMember(tenantId);
+      }
+    }
+  }
+}

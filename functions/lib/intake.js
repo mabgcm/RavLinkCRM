@@ -1,0 +1,241 @@
+"use strict";
+
+const { FieldValue } = require("firebase-admin/firestore");
+const {
+  normalizePhone,
+  normalizeEmail,
+  normalizeBusinessName,
+  normalizeName,
+} = require("./normalize");
+const { scoreLead } = require("./scoring");
+const { findExactDuplicate, isPossibleDuplicate, mergeLeads } = require("./dedup");
+const { notifyOwner } = require("./notify");
+
+const DEFAULT_SERVICE_AREAS = [
+  "Toronto", "North York", "Scarborough", "Etobicoke", "Vaughan",
+  "Richmond Hill", "Markham", "Mississauga", "Brampton", "Barrie",
+  "Innisfil", "Simcoe County",
+];
+const DEFAULT_SERVICES = [
+  "website-design", "local-seo", "google-maps-seo", "google-ads",
+  "meta-ads", "social-media", "ai-receptionist", "branding", "other",
+];
+
+async function loadTenantConfig(db, tenantId) {
+  const snap = await db.doc(`tenants/${tenantId}`).get();
+  const data = snap.exists ? snap.data() : {};
+  return {
+    tenant: data,
+    serviceAreas: data.serviceAreas && data.serviceAreas.length ? data.serviceAreas : DEFAULT_SERVICE_AREAS,
+    services: data.services && data.services.length ? data.services : DEFAULT_SERVICES,
+  };
+}
+
+/**
+ * Shared intake pipeline for every channel (voice, WhatsApp, site, email):
+ *   normalize -> score gate -> dedup -> write lead/activity OR channel log.
+ *
+ * @param {FirebaseFirestore.Firestore} db
+ * @param {object} args { tenantId, source, data } — data is the channel-mapped
+ *   raw intake: { name, businessName, phone, email, area, service, timing,
+ *   decisionMaker, budgetSignal, summary, language, urgency, complaint,
+ *   sourceDetail, marketingConsent, transcriptUrl, recordingUrl,
+ *   elevenLabsConversationId, durationSec, flags }
+ * @returns {Promise<{status: "created"|"merged"|"logged", score, reason, leadId?}>}
+ */
+async function processIntake(db, { tenantId, source, data }) {
+  const config = await loadTenantConfig(db, tenantId);
+  const now = FieldValue.serverTimestamp();
+
+  const phoneKey = normalizePhone(data.phone);
+  const emailKey = normalizeEmail(data.email);
+  const businessKey = normalizeBusinessName(data.businessName);
+  const name = normalizeName(data.name);
+
+  const scored = scoreLead(
+    {
+      name,
+      businessName: data.businessName || "",
+      phoneKey,
+      emailKey,
+      area: data.area || "",
+      service: data.service || "",
+      timing: data.timing,
+      decisionMaker: data.decisionMaker,
+      budgetSignal: data.budgetSignal,
+      flags: data.flags || {},
+    },
+    config
+  );
+
+  // ---- C gate: never a lead, goes to the channel log with its reason. ------
+  if (scored.gate === "log") {
+    const logRef = await db.collection(`tenants/${tenantId}/channelLogs`).add({
+      source,
+      score: "C",
+      scoreReason: scored.reason,
+      name,
+      phoneKey,
+      emailKey,
+      area: data.area || "",
+      service: data.service || "",
+      summary: data.summary || "",
+      complaint: Boolean(data.complaint),
+      rawRef: data.elevenLabsConversationId || data.rawRef || "",
+      createdAt: now,
+    });
+    if (data.complaint) {
+      // Plan §2.3: complaints are owner-notified instantly, score or not.
+      await notifyOwner(
+        { name, businessName: data.businessName, service: data.service, area: data.area, urgency: "urgent", scoreReason: scored.reason, summary: data.summary, phone: data.phone },
+        config.tenant,
+        { urgent: true }
+      );
+    }
+    return { status: "logged", score: "C", reason: scored.reason, logId: logRef.id };
+  }
+
+  // ---- Build the lead field set --------------------------------------------
+  const leadFields = {
+    name,
+    businessName: data.businessName || "",
+    businessKey,
+    nameKey: name.toLowerCase(),
+    phone: data.phone || "",
+    phoneKey,
+    email: data.email || "",
+    emailKey,
+    area: data.area || "",
+    service: data.service || "",
+    source,
+    sourceDetail: data.sourceDetail || "",
+    summary: data.summary || "",
+    timing: data.timing || "unknown",
+    decisionMaker: data.decisionMaker ?? null,
+    budgetSignal: data.budgetSignal || "unknown",
+    inArea: scored.inArea,
+    urgency: data.complaint ? "urgent" : data.urgency || "normal",
+    score: scored.score,
+    scoreReason: scored.reason,
+    stage: "new",
+    appointmentAt: null,
+    appointmentLink: "",
+    nextStep: scored.score === "A" ? "Call back within 15 min (business hours)" : "First contact — same business day",
+    nextStepAt: null,
+    owner: "Unassigned",
+    consentBasis: data.marketingConsent ? "express-marketing" : "reply",
+    marketingConsent: Boolean(data.marketingConsent),
+    marketingConsentAt: data.marketingConsent ? now : null,
+    marketingConsentChannel: data.marketingConsent ? source : "",
+    optOut: false,
+    transcriptUrl: data.transcriptUrl || "",
+    recordingUrl: data.recordingUrl || "",
+    language: data.language || "EN",
+    lossReason: "",
+  };
+
+  const leadsRef = db.collection(`tenants/${tenantId}/leads`);
+
+  // ---- Dedup: search by phone, then email, BEFORE creating anything. -------
+  let existing = null;
+  if (phoneKey) {
+    const snap = await leadsRef.where("phoneKey", "==", phoneKey).limit(1).get();
+    if (!snap.empty) existing = { id: snap.docs[0].id, ...snap.docs[0].data() };
+  }
+  if (!existing && emailKey) {
+    const snap = await leadsRef.where("emailKey", "==", emailKey).limit(1).get();
+    if (!snap.empty) existing = { id: snap.docs[0].id, ...snap.docs[0].data() };
+  }
+
+  if (existing) {
+    // Merge: richest record survives, opt-out wins, stage never moves back.
+    const merged = mergeLeads(existing, { ...leadFields, stage: existing.stage });
+    delete merged.createdAt; // createdAt is never overwritten on merge
+    await leadsRef.doc(existing.id).update({
+      ...merged,
+      updatedAt: now,
+      lastActivityAt: now,
+    });
+    await leadsRef.doc(existing.id).collection("activities").add({
+      type: source === "voice" ? "call" : source,
+      channel: source,
+      summary: data.summary || `New ${source} interaction from an existing contact (dedup match).`,
+      score: scored.score,
+      scoreReason: scored.reason,
+      transcriptUrl: data.transcriptUrl || "",
+      recordingUrl: data.recordingUrl || "",
+      actor: "agent",
+      createdAt: now,
+    });
+    if (source === "voice" && data.elevenLabsConversationId) {
+      await db.collection(`tenants/${tenantId}/calls`).add(callRecord(existing.id, data, phoneKey, now));
+    }
+    return { status: "merged", score: scored.score, reason: scored.reason, leadId: existing.id };
+  }
+
+  // ---- New lead --------------------------------------------------------------
+  const leadRef = await leadsRef.add({
+    ...leadFields,
+    createdAt: now,
+    updatedAt: now,
+    lastActivityAt: now,
+  });
+  await leadRef.collection("activities").add({
+    type: "created",
+    channel: source,
+    summary: data.summary || `Lead created from ${source}.`,
+    score: scored.score,
+    scoreReason: scored.reason,
+    transcriptUrl: data.transcriptUrl || "",
+    recordingUrl: data.recordingUrl || "",
+    actor: "agent",
+    createdAt: now,
+  });
+  if (source === "voice" && data.elevenLabsConversationId) {
+    await db.collection(`tenants/${tenantId}/calls`).add(callRecord(leadRef.id, data, phoneKey, now));
+  }
+
+  // Possible duplicate (name + business, no phone/email match): flag for a
+  // human — never auto-merge (plan §2.4 rule 3).
+  if (businessKey) {
+    const snap = await leadsRef.where("businessKey", "==", businessKey).limit(6).get();
+    for (const doc of snap.docs) {
+      if (doc.id === leadRef.id) continue;
+      const other = { id: doc.id, ...doc.data() };
+      const dup = findExactDuplicate([other], { phoneKey, emailKey });
+      if (!dup && isPossibleDuplicate({ businessKey, nameKey: name.toLowerCase() }, other)) {
+        await db.collection(`tenants/${tenantId}/duplicateFlags`).add({
+          leadIdA: leadRef.id,
+          leadIdB: other.id,
+          reason: "name+business match, no phone/email match",
+          status: "open",
+          createdAt: now,
+        });
+        break;
+      }
+    }
+  }
+
+  // A-score: instant owner notification (plan §2.3).
+  if (scored.score === "A" || data.complaint) {
+    await notifyOwner({ ...leadFields, phone: leadFields.phone }, config.tenant, { urgent: Boolean(data.complaint) });
+  }
+
+  return { status: "created", score: scored.score, reason: scored.reason, leadId: leadRef.id };
+}
+
+function callRecord(leadId, data, phoneKey, now) {
+  return {
+    leadId,
+    elevenLabsConversationId: data.elevenLabsConversationId || "",
+    phoneKey: phoneKey || "",
+    direction: "inbound",
+    durationSec: typeof data.durationSec === "number" ? data.durationSec : null,
+    summary: data.summary || "",
+    transcriptUrl: data.transcriptUrl || "",
+    recordingUrl: data.recordingUrl || "",
+    createdAt: now,
+  };
+}
+
+module.exports = { processIntake, DEFAULT_SERVICE_AREAS, DEFAULT_SERVICES };

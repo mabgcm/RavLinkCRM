@@ -1,0 +1,166 @@
+# Rav Link CRM — Data Model (Firestore)
+
+Implements the target design in `~/workspace/ravlink-ai-agent/crm-plan.md` (§2.1 field set,
+§2.2 pipeline, §2.4 dedup, §2.5 scoring). Multi-tenant from day one: Rav Link is tenant
+`ravlink`; every client business gets its own tenant id later (McAze pilot next).
+
+All timestamps are Firestore `Timestamp`s written with `serverTimestamp()` (Toronto time is a
+display concern; storage is UTC). Money, payment data, SINs, health data, voiceprints and full
+transcript text are **never** stored — transcripts/recordings are links/ids only.
+
+---
+
+## `tenants/{tenantId}`
+
+One doc per business. Created in the console (or by an admin script), never by the web app.
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | string | Business display name, e.g. `"Rav Link Inc."` |
+| `serviceAreas` | string[] | Controlled list used by the scoring gate, e.g. `["Toronto","Barrie","Vaughan", …]` |
+| `services` | string[] | Controlled list of sellable service ids (see `app/src/lib/constants.js`) |
+| `notifySmsTo` | string (E.164) | Optional override; falls back to function env |
+| `notifyEmailTo` | string | Optional override; falls back to function env |
+| `createdAt` | timestamp | |
+
+## `users/{uid}`
+
+Firebase Auth uid → tenant membership. This doc is what `firestore.rules` checks.
+
+| Field | Type | Notes |
+|---|---|---|
+| `tenantId` | string | The one tenant this user belongs to |
+| `role` | string | `owner` \| `admin` \| `member` |
+| `displayName` | string | e.g. `"Matt"`, `"Gizem"` |
+| `email` | string | Same as the Auth account |
+
+## `tenants/{tenantId}/leads/{leadId}`
+
+The CRM record. One record per person per tenant, across all channels.
+
+| Field | Type | Rule / notes |
+|---|---|---|
+| `name` | string | **Required** — a lead cannot be created without it |
+| `businessName` | string | Business name (B2B); used as a dedup signal |
+| `businessKey` | string | Normalized business name (lowercase, punctuation + Ltd/Inc/Corp suffixes stripped) — possible-duplicate matching |
+| `phone` | string | Display form as provided |
+| `phoneKey` | string | **Primary identity key** — E.164 normalized (`+1XXXXXXXXXX`); indexed for dedup |
+| `email` | string | As provided |
+| `emailKey` | string | **Secondary identity key** — trimmed, lowercased; indexed for dedup |
+| `area` | string | City / service area, from the tenant's controlled list |
+| `service` | string | Service id from the controlled list (no free text) |
+| `source` | string | `voice` \| `whatsapp` \| `site` \| `email` \| `manual` \| `referral` |
+| `sourceDetail` | string | Campaign / page / UTM / "how did you hear" answer |
+| `summary` | string | Agent-written 2–3 sentence need summary |
+| `timing` | string | `immediate` \| `1-3-months` \| `3-6-months` \| `6-plus-months` \| `exploring` \| `unknown` |
+| `decisionMaker` | bool \| string | `true`, `false`, or `"access"` (has access to the decision-maker) |
+| `budgetSignal` | string | `yes` \| `no` \| `range` \| `unknown` (signal only; the agent never quotes prices) |
+| `inArea` | bool | Computed by the scoring gate |
+| `urgency` | string | `normal` \| `soon` \| `urgent` |
+| `score` | string | `A` \| `B` (C never reaches this collection) |
+| `scoreReason` | string | **Mandatory** one line, e.g. `"A — Toronto · Website Design · 1–3 months · decision-maker"` |
+| `stage` | string | See pipeline below |
+| `appointmentAt` | timestamp \| null | Booked call/meeting time |
+| `appointmentLink` | string | Calendar event link, if booked |
+| `nextStep` | string | **Required on open leads** — no lead is ownerless |
+| `nextStepAt` | timestamp \| null | When the next step is due |
+| `owner` | string | `Matt` \| `Gizem` \| `Unassigned` |
+| `consentBasis` | string | `reply` (implied — they contacted us) \| `express-marketing` \| `none` (CASL record) |
+| `marketingConsent` | bool | CASL marketing consent |
+| `marketingConsentAt` | timestamp \| null | When consent was given |
+| `marketingConsentChannel` | string | Channel where consent was captured (`voice`, `whatsapp`, …) |
+| `optOut` | bool | If true: no outreach. **On merge, opt-out always wins.** Setting it also forces `marketingConsent = false` |
+| `transcriptUrl` | string | Link only — transcript text lives in the channel system |
+| `recordingUrl` | string | Link only |
+| `language` | string | `EN` \| `TR` |
+| `lossReason` | string | Controlled list: `Price` \| `Timing` \| `Went with competitor` \| `Unreachable` \| `Not a fit` \| `No response` \| `Other` (required when stage = `lost`) |
+| `createdAt` | timestamp | First contact — speed-to-lead is measured from here |
+| `updatedAt` | timestamp | |
+| `lastActivityAt` | timestamp | Drives the stale-lead routine (14 days untouched in early stages) |
+
+**Pipeline (`stage`):** `new` → `contacted` → `appointment` → `proposal` → `won` / `lost`,
+plus `nurture` (timing off / undecided / B-score). Stage changes happen on an event
+(appointment booked, proposal sent, reply received) or an owner decision — the agent
+suggests, it does not advance stages on its own.
+
+## `tenants/{tenantId}/leads/{leadId}/activities/{activityId}`
+
+Append-only timeline per lead.
+
+| Field | Type | Notes |
+|---|---|---|
+| `type` | string | `created` \| `call` \| `whatsapp` \| `site` \| `email` \| `note` \| `stage_change` \| `opt_out` \| `merge` \| `system` |
+| `summary` | string | What happened, 1–3 sentences |
+| `channel` | string | Source channel of the interaction |
+| `score` / `scoreReason` | string | Present on `created` and re-score events |
+| `transcriptUrl` / `recordingUrl` | string | Links for this interaction, if any |
+| `actor` | string | `agent` \| `system` \| user display name |
+| `createdAt` | timestamp | |
+
+## `tenants/{tenantId}/calls/{callId}`
+
+One doc per voice call handled by the AI receptionist.
+
+| Field | Type | Notes |
+|---|---|---|
+| `leadId` | string | Lead the call was attached to (after dedup) |
+| `elevenLabsConversationId` | string | Transcript/audio live in ElevenLabs under this id |
+| `phoneKey` | string | Caller number, E.164 |
+| `direction` | string | `inbound` |
+| `durationSec` | number | From ElevenLabs metadata, when provided |
+| `summary` | string | Post-call summary (ElevenLabs `transcript_summary`) |
+| `transcriptUrl` / `recordingUrl` | string | Links only |
+| `createdAt` | timestamp | |
+
+## `tenants/{tenantId}/channelLogs/{logId}`
+
+Where C-score contacts live. They **never** become leads.
+
+| Field | Type | Notes |
+|---|---|---|
+| `source` | string | Channel the contact came in on |
+| `score` | string | Always `"C"` |
+| `scoreReason` | string | Why they were gated out (out of area, job seeker, spam…) |
+| `name` / `phoneKey` / `emailKey` / `area` / `service` | string | Whatever was captured |
+| `summary` | string | Short summary of the contact |
+| `complaint` | bool | Complaint-flagged contacts are still owner-notified instantly |
+| `rawRef` | string | Pointer to the raw record in the channel system (e.g. ElevenLabs conversation id) |
+| `createdAt` | timestamp | |
+
+## `tenants/{tenantId}/duplicateFlags/{flagId}`
+
+Possible-duplicate queue (plan §2.4 rule 3): same normalized business name + same person name
+but no phone/email match → **no auto-merge**; a human reviews.
+
+| Field | Type | Notes |
+|---|---|---|
+| `leadIdA` / `leadIdB` | string | The two lead ids |
+| `reason` | string | e.g. `"name+business match, no phone/email match"` |
+| `status` | string | `open` \| `merged` \| `dismissed` |
+| `createdAt` | timestamp | |
+
+---
+
+## Dedup rule (enforced in `functions/lib/intake.js` + the manual-entry form)
+
+1. Normalize first: phone → E.164, email → lowercase, business name → suffix-stripped key.
+2. Search `phoneKey`, then `emailKey`. A hit = same record: **no new lead**; the new
+   interaction is appended as an activity (and a call record for voice).
+3. Name + business-name match without a phone/email hit → create the lead, open a
+   `duplicateFlags` entry for human review. Shared switchboard numbers and generic
+   `info@` addresses are never a merge reason on their own.
+4. Merge: the **richest** record (most filled fields) survives; gaps are filled from the
+   other record; the earliest `createdAt` is kept; history (activities) is never deleted;
+   **if either record has `optOut = true`, the merged record has `optOut = true`**
+   (and marketing consent is forced off).
+
+## Scoring gate (enforced in `functions/lib/scoring.js`)
+
+| Score | Rule | Result |
+|---|---|---|
+| **A** | In-area + service matches the tenant's list + timing ≤ 3 months + decision-maker (or has access) + complete contact info (name + phone + email or business) | Lead created · owner notified by SMS + email within seconds |
+| **B** | Fits, but something is missing (timing far out, decision-maker unclear, info incomplete) | Lead created · nurture |
+| **C** | Out of area · service not offered · student · job seeker · vendor pitch · spam · no contact info at all | **Not a lead** — `channelLogs` entry with the reason |
+
+Every score carries a mandatory one-line `scoreReason`; the rules are code, so any score can
+be explained and the rules can be tuned (review monthly against A → Won conversion).
