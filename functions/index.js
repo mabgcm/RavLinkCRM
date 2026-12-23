@@ -17,6 +17,7 @@
 
 const { onRequest } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
+const crypto = require("crypto");
 const { getFirestore } = require("firebase-admin/firestore");
 const { processIntake } = require("./lib/intake");
 
@@ -25,25 +26,60 @@ const db = getFirestore();
 
 const REGION = "northamerica-northeast2"; // Toronto
 
-function authorized(req) {
+function authorized(req, siteTokenOk) {
+  const provided = req.get("x-intake-secret");
   const secret = process.env.INTAKE_SECRET;
+  if (secret && provided === secret) return true;
+  // The website form is public — it cannot hold the master secret. It uses a
+  // separate, independently rotatable token that unlocks ONLY siteIntake.
+  if (siteTokenOk && process.env.SITE_INTAKE_TOKEN && provided === process.env.SITE_INTAKE_TOKEN) {
+    return true;
+  }
   if (!secret) {
     console.error("[intake] INTAKE_SECRET env is not set — rejecting request");
-    return false;
   }
-  return req.get("x-intake-secret") === secret;
+  return false;
+}
+
+/**
+ * ElevenLabs post-call webhooks cannot send custom headers — ElevenLabs
+ * signs each request instead (header `ElevenLabs-Signature: t=<unix>,v0=<hex
+ * HMAC-SHA256 of "<t>.<raw body>">` with the webhook's own secret). When
+ * ELEVENLABS_WEBHOOK_SECRET is set, the voice endpoint accepts ONLY validly
+ * signed requests; until then it falls back to the shared-secret header.
+ */
+function verifyElevenLabsSignature(req) {
+  const secret = process.env.ELEVENLABS_WEBHOOK_SECRET;
+  if (!secret) return false;
+  const header = req.get("ElevenLabs-Signature") || "";
+  const parts = {};
+  for (const kv of header.split(",")) {
+    const i = kv.indexOf("=");
+    if (i > 0) parts[kv.slice(0, i).trim()] = kv.slice(i + 1).trim();
+  }
+  const t = parts.t;
+  const v0 = parts.v0;
+  if (!t || !v0) return false;
+  const ts = Number(t);
+  if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 30 * 60) return false;
+  const raw = req.rawBody ? req.rawBody.toString("utf8") : JSON.stringify(req.body || {});
+  const expected = crypto.createHmac("sha256", secret).update(`${t}.${raw}`).digest("hex");
+  const a = Buffer.from(expected);
+  const b = Buffer.from(v0);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 function tenantOf(req) {
   return (req.query && req.query.tenant) || (req.body && req.body.tenantId) || "ravlink";
 }
 
-async function handleIntake(req, res, source, data) {
+async function handleIntake(req, res, source, data, opts) {
+  const options = opts || {};
   if (req.method !== "POST") {
     res.status(405).json({ ok: false, error: "POST only" });
     return;
   }
-  if (!authorized(req)) {
+  if (!options.preAuthorized && !authorized(req, options.siteTokenOk)) {
     res.status(401).json({ ok: false, error: "unauthorized" });
     return;
   }
@@ -116,12 +152,20 @@ function mapWhatsApp(body) {
   };
 }
 
-exports.elevenLabsWebhook = onRequest({ region: REGION }, (req, res) =>
-  handleIntake(req, res, "voice", mapElevenLabs(req.body || {}))
-);
+exports.elevenLabsWebhook = onRequest({ region: REGION }, (req, res) => {
+  // Once the ElevenLabs HMAC secret is configured, only signed requests pass.
+  const preAuthorized = process.env.ELEVENLABS_WEBHOOK_SECRET
+    ? verifyElevenLabsSignature(req)
+    : false;
+  handleIntake(req, res, "voice", mapElevenLabs(req.body || {}), { preAuthorized });
+});
 
 exports.whatsappIntake = onRequest({ region: REGION }, (req, res) =>
   handleIntake(req, res, "whatsapp", mapWhatsApp(req.body || {}))
+);
+
+exports.siteIntake = onRequest({ region: REGION }, (req, res) =>
+  handleIntake(req, res, "site", mapWhatsApp(req.body || {}), { siteTokenOk: true })
 );
 
 exports.health = onRequest({ region: REGION }, (req, res) => {

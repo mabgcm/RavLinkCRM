@@ -17,13 +17,25 @@ const { looseKey } = require("./normalize");
 
 const TIMING_MONTHS = {
   immediate: 0.5,
+  immediately: 0.5,
+  asap: 0.5,
+  "right away": 0.5,
   "this-month": 0.5,
+  "this month": 0.5,
+  "within a month": 0.5,
+  "next month": 1,
   "1-3-months": 2,
+  "1-3 months": 2,
+  "few months": 3,
   "3-6-months": 4.5,
+  "3-6 months": 4.5,
   "6-plus-months": 8,
+  "6+ months": 8,
   "6+-months": 8,
   exploring: 9,
+  "just exploring": 9,
   unknown: null,
+  "not sure": null,
 };
 
 function timingToMonths(timing) {
