@@ -11,7 +11,7 @@ import {
   onSnapshot,
   serverTimestamp,
 } from "firebase/firestore";
-import { db } from "../firebase-config";
+import { db, auth } from "../firebase-config";
 import { normalizePhone, normalizeEmail, normalizeBusinessName, normalizeName } from "./normalize";
 
 export const leadsCollection = (tenantId) => collection(db, "tenants", tenantId, "leads");
@@ -36,6 +36,51 @@ export function subscribeActivities(tenantId, leadId, onData, onError) {
     (snap) => onData(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
     onError
   );
+}
+
+export const callsCollection = (tenantId) => collection(db, "tenants", tenantId, "calls");
+
+/**
+ * Real-time subscription to the tenant's call records for one lead.
+ * Sorted client-side (few calls per lead) so no composite index is needed.
+ * Call docs may carry `transcriptTurns` — the stored ElevenLabs transcript.
+ */
+export function subscribeCalls(tenantId, leadId, onData, onError) {
+  const q = query(callsCollection(tenantId), where("leadId", "==", leadId));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const calls = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      calls.sort((a, b) => (toDate(b.createdAt) || 0) - (toDate(a.createdAt) || 0));
+      onData(calls);
+    },
+    onError
+  );
+}
+
+const FUNCTIONS_BASE = "https://northamerica-northeast2-ravlink-crm.cloudfunctions.net";
+
+/**
+ * Fetch a transcript from the getTranscript function (fallback for calls
+ * whose turns were not stored at intake). Authenticates with the signed-in
+ * user's Firebase ID token. Returns { status, body } — status 501 means
+ * transcript fetch is not configured on the server yet.
+ */
+export async function fetchTranscript(tenantId, conversationId) {
+  const user = auth.currentUser;
+  if (!user) throw new Error("not-signed-in");
+  const token = await user.getIdToken();
+  const url =
+    `${FUNCTIONS_BASE}/getTranscript?tenant=${encodeURIComponent(tenantId)}` +
+    `&conversationId=${encodeURIComponent(conversationId)}`;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  let body = null;
+  try {
+    body = await res.json();
+  } catch {
+    // non-JSON response — body stays null, caller keys off status
+  }
+  return { status: res.status, body };
 }
 
 /**

@@ -40,7 +40,7 @@ async function loadTenantConfig(db, tenantId) {
  *   raw intake: { name, businessName, phone, email, area, service, timing,
  *   decisionMaker, budgetSignal, summary, language, urgency, complaint,
  *   sourceDetail, marketingConsent, transcriptUrl, recordingUrl,
- *   elevenLabsConversationId, durationSec, flags }
+ *   elevenLabsConversationId, durationSec, transcriptTurns, flags }
  * @returns {Promise<{status: "created"|"merged"|"logged", score, reason, leadId?}>}
  */
 async function processIntake(db, { tenantId, source, data }) {
@@ -164,6 +164,9 @@ async function processIntake(db, { tenantId, source, data }) {
       scoreReason: scored.reason,
       transcriptUrl: data.transcriptUrl || "",
       recordingUrl: data.recordingUrl || "",
+      ...(source === "voice" && data.elevenLabsConversationId
+        ? { elevenLabsConversationId: data.elevenLabsConversationId }
+        : {}),
       actor: "agent",
       createdAt: now,
     });
@@ -188,6 +191,9 @@ async function processIntake(db, { tenantId, source, data }) {
     scoreReason: scored.reason,
     transcriptUrl: data.transcriptUrl || "",
     recordingUrl: data.recordingUrl || "",
+    ...(source === "voice" && data.elevenLabsConversationId
+      ? { elevenLabsConversationId: data.elevenLabsConversationId }
+      : {}),
     actor: "agent",
     createdAt: now,
   });
@@ -225,7 +231,7 @@ async function processIntake(db, { tenantId, source, data }) {
 }
 
 function callRecord(leadId, data, phoneKey, now) {
-  return {
+  const rec = {
     leadId,
     elevenLabsConversationId: data.elevenLabsConversationId || "",
     phoneKey: phoneKey || "",
@@ -236,6 +242,15 @@ function callRecord(leadId, data, phoneKey, now) {
     recordingUrl: data.recordingUrl || "",
     createdAt: now,
   };
+  // Owner request 2026-12-23: the cleaned transcript turns ARE stored on
+  // the call record so the panel renders the conversation natively. Only
+  // stored when the webhook payload actually carried a transcript —
+  // otherwise the record stays exactly as before and the panel falls back
+  // to the getTranscript function.
+  if (Array.isArray(data.transcriptTurns) && data.transcriptTurns.length) {
+    rec.transcriptTurns = data.transcriptTurns;
+  }
+  return rec;
 }
 
 module.exports = { processIntake, DEFAULT_SERVICE_AREAS, DEFAULT_SERVICES };

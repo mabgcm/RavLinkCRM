@@ -4,7 +4,8 @@ import {
   serviceLabel, sourceLabel, timingLabel,
 } from "../lib/constants";
 import {
-  subscribeActivities, addNote, markOptOut, moveStage, updateLead, fmtDateTime,
+  subscribeActivities, subscribeCalls, fetchTranscript,
+  addNote, markOptOut, moveStage, updateLead, fmtDateTime,
 } from "../lib/leads";
 
 function Row({ label, children }) {
@@ -16,8 +17,119 @@ function Row({ label, children }) {
   );
 }
 
+function fmtSecs(secs) {
+  if (typeof secs !== "number") return "";
+  const m = Math.floor(secs / 60);
+  const s = Math.floor(secs % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+/** Chat-style rendering of transcript turns: agent left, caller right. */
+function TranscriptThread({ turns }) {
+  if (!turns.length) return <div className="transcript-note">No transcript turns were captured for this call.</div>;
+  return (
+    <div className="transcript-thread">
+      {turns.map((t, i) => (
+        <div key={i} className={`tt-row ${t.role === "agent" ? "agent" : "user"}`}>
+          <div className="tt-meta">
+            {t.role === "agent" ? "Agent" : "Caller"}
+            {fmtSecs(t.secs) ? ` · ${fmtSecs(t.secs)}` : ""}
+          </div>
+          <div className="tt-bubble">{t.text}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * "View transcript" toggle for one call in the timeline. Renders the turns
+ * stored on the call record when present; otherwise fetches them through
+ * the getTranscript function (501 → friendly note + ElevenLabs link).
+ */
+function CallTranscript({ tenantId, conversationId, storedTurns, transcriptUrl }) {
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState({ status: "idle", turns: null });
+
+  async function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (!next || storedTurns || state.status !== "idle") return;
+    setState({ status: "loading", turns: null });
+    try {
+      const { status, body } = await fetchTranscript(tenantId, conversationId);
+      if (status === 200 && body && Array.isArray(body.turns)) {
+        setState({ status: "ready", turns: body.turns });
+      } else if (status === 501) {
+        setState({ status: "not-configured", turns: null });
+      } else {
+        setState({ status: "error", turns: null });
+      }
+    } catch {
+      setState({ status: "error", turns: null });
+    }
+  }
+
+  return (
+    <div className="transcript">
+      <button type="button" className="btn btn-small" onClick={toggle}>
+        {open ? "Hide transcript" : "View transcript"}
+      </button>
+      {open && storedTurns && <TranscriptThread turns={storedTurns} />}
+      {open && !storedTurns && state.status === "loading" && (
+        <div className="transcript-note">Loading transcript…</div>
+      )}
+      {open && !storedTurns && state.status === "ready" && (
+        <TranscriptThread turns={state.turns || []} />
+      )}
+      {open && !storedTurns && state.status === "not-configured" && (
+        <div className="transcript-note">
+          Transcript fetch is not configured yet — open in ElevenLabs
+          {transcriptUrl && (
+            <>
+              {" · "}
+              <a href={transcriptUrl} target="_blank" rel="noreferrer">Open in ElevenLabs</a>
+            </>
+          )}
+        </div>
+      )}
+      {open && !storedTurns && state.status === "error" && (
+        <div className="transcript-note">
+          Could not load the transcript.
+          {transcriptUrl && (
+            <>
+              {" "}
+              <a href={transcriptUrl} target="_blank" rel="noreferrer">Open in ElevenLabs</a>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Match a timeline activity to its call record (by conversation id, else by transcript link). */
+function findCall(activity, calls) {
+  if (activity.elevenLabsConversationId) {
+    return calls.find((c) => c.elevenLabsConversationId === activity.elevenLabsConversationId) || null;
+  }
+  if (activity.transcriptUrl) {
+    return calls.find((c) => c.transcriptUrl && c.transcriptUrl === activity.transcriptUrl) || null;
+  }
+  return null;
+}
+
+/** Conversation id for an activity: stored field, matched call, or parsed from the ElevenLabs link. */
+function conversationIdOf(activity, call) {
+  if (activity.elevenLabsConversationId) return activity.elevenLabsConversationId;
+  if (call && call.elevenLabsConversationId) return call.elevenLabsConversationId;
+  const m = (activity.transcriptUrl || "").match(/conversations\/([^/?#]+)/);
+  return m ? m[1] : "";
+}
+
 export default function LeadDetail({ lead, tenantId, actorName, onClose }) {
   const [activities, setActivities] = useState([]);
+  const [calls, setCalls] = useState([]);
   const [note, setNote] = useState("");
   const [nextStep, setNextStep] = useState(lead.nextStep || "");
   const [lossReason, setLossReason] = useState(lead.lossReason || "");
@@ -25,6 +137,13 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose }) {
   useEffect(() => {
     const unsub = subscribeActivities(tenantId, lead.id, setActivities, (err) =>
       console.error("activities subscription failed", err)
+    );
+    return unsub;
+  }, [tenantId, lead.id]);
+
+  useEffect(() => {
+    const unsub = subscribeCalls(tenantId, lead.id, setCalls, (err) =>
+      console.error("calls subscription failed", err)
     );
     return unsub;
   }, [tenantId, lead.id]);
@@ -167,20 +286,32 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose }) {
             <button className="btn btn-primary btn-small" type="submit">Add note</button>
           </form>
           <ul className="timeline-list">
-            {activities.map((a) => (
-              <li key={a.id}>
-                <div className="timeline-meta">
-                  <span className="timeline-type">{a.type}</span>
-                  <span>{fmtDateTime(a.createdAt)}</span>
-                  <span>{a.actor || ""}</span>
-                </div>
-                <div>{a.summary}</div>
-                {a.scoreReason && <div className="timeline-sub">{a.scoreReason}</div>}
-                {a.transcriptUrl && (
-                  <a href={a.transcriptUrl} target="_blank" rel="noreferrer">Transcript</a>
-                )}
-              </li>
-            ))}
+            {activities.map((a) => {
+              const call = findCall(a, calls);
+              const convId = conversationIdOf(a, call);
+              return (
+                <li key={a.id}>
+                  <div className="timeline-meta">
+                    <span className="timeline-type">{a.type}</span>
+                    <span>{fmtDateTime(a.createdAt)}</span>
+                    <span>{a.actor || ""}</span>
+                  </div>
+                  <div>{a.summary}</div>
+                  {a.scoreReason && <div className="timeline-sub">{a.scoreReason}</div>}
+                  {a.transcriptUrl && (
+                    <a href={a.transcriptUrl} target="_blank" rel="noreferrer">Transcript</a>
+                  )}
+                  {convId && (
+                    <CallTranscript
+                      tenantId={tenantId}
+                      conversationId={convId}
+                      storedTurns={call && call.transcriptTurns ? call.transcriptTurns : null}
+                      transcriptUrl={a.transcriptUrl || call?.transcriptUrl || lead.transcriptUrl || ""}
+                    />
+                  )}
+                </li>
+              );
+            })}
             {activities.length === 0 && <li className="timeline-empty">No activity yet.</li>}
           </ul>
         </section>

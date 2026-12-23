@@ -6,11 +6,17 @@
  *   POST /elevenLabsWebhook?tenant=ravlink   ElevenLabs post-call webhook
  *   POST /whatsappIntake?tenant=ravlink      WhatsApp bot intake
  *   GET  /health
+ *   GET|POST /getTranscript?tenant=&conversationId=   Panel transcript fetch
  *
  * Both intake endpoints require the shared-secret header:
  *   x-intake-secret: <INTAKE_SECRET env>
  * and run the same pipeline (lib/intake.js): normalize -> score gate ->
  * dedup -> lead/activity write, or channelLogs for C-score contacts.
+ *
+ * getTranscript is different: it is called by the signed-in panel with a
+ * Firebase ID token, verifies the caller's tenant membership, and fetches
+ * the transcript of one of that tenant's calls from the ElevenLabs API
+ * (fallback for calls whose transcript turns were not stored at intake).
  *
  * Outbound calls (Twilio/Resend notifications) require the Blaze plan.
  */
@@ -20,6 +26,7 @@ const admin = require("firebase-admin");
 const crypto = require("crypto");
 const { getFirestore } = require("firebase-admin/firestore");
 const { processIntake } = require("./lib/intake");
+const { cleanTranscriptTurns } = require("./lib/transcript");
 
 admin.initializeApp();
 const db = getFirestore();
@@ -123,7 +130,10 @@ function mapElevenLabs(body) {
     complaint: Boolean(dcValue(dc.complaint) || body.complaint),
     elevenLabsConversationId: conversationId || "",
     durationSec: typeof md.call_duration_secs === "number" ? md.call_duration_secs : undefined,
-    // Transcript text itself is never stored in the CRM — id + link only.
+    // Owner request 2026-12-23: the cleaned transcript turns ARE passed
+    // through and stored on the call record (see lib/intake.js callRecord)
+    // so the panel can render the conversation natively.
+    transcriptTurns: cleanTranscriptTurns(d.transcript),
     transcriptUrl: conversationId
       ? `https://elevenlabs.io/app/conversational-ai/conversations/${conversationId}`
       : "",
@@ -170,4 +180,88 @@ exports.siteIntake = onRequest({ region: REGION }, (req, res) =>
 
 exports.health = onRequest({ region: REGION }, (req, res) => {
   res.status(200).json({ ok: true, service: "ravlink-crm", time: new Date().toISOString() });
+});
+
+/**
+ * GET|POST /getTranscript?tenant=<slug>&conversationId=<id>
+ *
+ * Panel fallback for calls whose transcript turns were not stored at
+ * intake (older calls). Auth is a Firebase ID token (Authorization:
+ * Bearer <token>) — NOT the intake secret. The caller must belong to the
+ * tenant, and the conversation must exist as a call record under that
+ * tenant, otherwise 404. Fetches the conversation from the ElevenLabs
+ * API with ELEVENLABS_API_KEY; when that env is unset the panel gets
+ * 501 { error: "not_configured" } and shows a friendly note instead.
+ * The API key is never logged or returned.
+ */
+exports.getTranscript = onRequest({ region: REGION, cors: true }, async (req, res) => {
+  if (req.method !== "GET" && req.method !== "POST") {
+    res.status(405).json({ error: "method_not_allowed" });
+    return;
+  }
+  const header = req.get("Authorization") || "";
+  const bearer = header.match(/^Bearer (.+)$/);
+  if (!bearer) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  let uid;
+  try {
+    uid = (await admin.auth().verifyIdToken(bearer[1])).uid;
+  } catch (err) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+
+  const body = req.body || {};
+  const conversationId = (req.query && req.query.conversationId) || body.conversationId || "";
+  if (!conversationId) {
+    res.status(400).json({ error: "conversationId_required" });
+    return;
+  }
+
+  try {
+    const memberSnap = await db.doc(`users/${uid}`).get();
+    const memberTenant = memberSnap.exists ? memberSnap.data().tenantId : null;
+    const tenantId = (req.query && req.query.tenant) || body.tenantId || memberTenant;
+    if (!memberTenant || tenantId !== memberTenant) {
+      res.status(403).json({ error: "forbidden" });
+      return;
+    }
+
+    // Only serve conversations that belong to this tenant's calls.
+    const callSnap = await db
+      .collection(`tenants/${tenantId}/calls`)
+      .where("elevenLabsConversationId", "==", conversationId)
+      .limit(1)
+      .get();
+    if (callSnap.empty) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+
+    const apiKey = process.env.ELEVENLABS_API_KEY;
+    if (!apiKey) {
+      res.status(501).json({ error: "not_configured" });
+      return;
+    }
+
+    const upstream = await fetch(
+      `https://api.elevenlabs.io/v1/convai/conversations/${encodeURIComponent(conversationId)}`,
+      { headers: { "xi-api-key": apiKey } }
+    );
+    if (!upstream.ok) {
+      console.error(`[getTranscript] ElevenLabs HTTP ${upstream.status}`);
+      res.status(502).json({ error: "upstream_failed" });
+      return;
+    }
+    const convo = await upstream.json();
+    res.status(200).json({
+      turns: cleanTranscriptTurns(convo.transcript),
+      summary: (convo.analysis && convo.analysis.transcript_summary) || "",
+    });
+  } catch (err) {
+    console.error("[getTranscript] failed:", err);
+    res.status(500).json({ error: "internal" });
+  }
 });

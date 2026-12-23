@@ -105,6 +105,7 @@ label.checkbox input { width: auto; }
 .main { flex: 1; padding: 14px; overflow-x: auto; }
 
 /* ------------------------------------------------------------- board */
+.board-switcher { display: none; } /* mobile only — enabled in the media query */
 .board { display: flex; gap: 12px; align-items: flex-start; min-height: 60vh; }
 .board-col {
   background: #eceef5; border-radius: var(--radius); min-width: 250px; width: 250px;
@@ -138,6 +139,7 @@ label.checkbox input { width: auto; }
 .lead-table th { color: var(--navy); background: #f0f1f7; }
 .lead-table tbody tr { cursor: pointer; }
 .lead-table tbody tr:hover { background: #f8f8fd; }
+.lead-cards { display: none; } /* mobile only — enabled in the media query */
 .empty-state { color: var(--muted); padding: 30px; text-align: center; }
 
 /* ------------------------------------------------------------- detail / form */
@@ -170,6 +172,25 @@ label.checkbox input { width: auto; }
 .timeline-sub { color: var(--muted); font-size: 13px; }
 .timeline-empty { border: 0; color: var(--muted); }
 
+/* ------------------------------------------------------------- transcript */
+.transcript { margin-top: 8px; }
+.transcript-note { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.transcript-thread {
+  margin-top: 8px; display: flex; flex-direction: column; gap: 6px;
+  background: #f0f1f7; border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 10px; max-height: 420px; overflow-y: auto;
+}
+.tt-row { display: flex; flex-direction: column; max-width: 85%; }
+.tt-row.agent { align-self: flex-start; align-items: flex-start; }
+.tt-row.user { align-self: flex-end; align-items: flex-end; }
+.tt-meta { font-size: 11px; color: var(--muted); margin: 0 2px 2px; }
+.tt-bubble {
+  padding: 7px 10px; border-radius: 12px; font-size: 13.5px; line-height: 1.4;
+  white-space: pre-wrap; word-break: break-word;
+}
+.tt-row.agent .tt-bubble { background: #e7e1fd; color: var(--navy); border-bottom-left-radius: 4px; }
+.tt-row.user .tt-bubble { background: var(--surface); border: 1px solid var(--border); border-bottom-right-radius: 4px; }
+
 .lead-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
 .lead-form .span2 { grid-column: span 2; }
 .form-actions { display: flex; justify-content: flex-end; gap: 10px; }
@@ -180,11 +201,71 @@ label.checkbox input { width: auto; }
 }
 
 /* ------------------------------------------------------------- responsive */
+/* Small screens (~390px phones): one column everywhere, no sideways
+   scrolling, tap targets >= 44px, board becomes a stage switcher. */
 @media (max-width: 720px) {
-  .detail-grid { grid-template-columns: 1fr; }
+  .main { padding: 10px; overflow-x: hidden; }
+
+  /* Header: brand on its own row, actions wrap full-width below it. */
+  .topbar { padding: 10px 12px; gap: 8px; }
+  .topbar-actions { width: 100%; gap: 8px; }
+  .search { flex: 1 1 140px; width: auto; min-height: 44px; }
+  .view-toggle button { min-height: 44px; padding: 7px 14px; }
+  .topbar .btn { min-height: 44px; }
+  .user-chip { margin-left: auto; }
+
+  /* Board: chip switcher on top, exactly one stage column visible. */
+  .board-switcher {
+    display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 10px;
+    -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  }
+  .board-switcher::-webkit-scrollbar { display: none; }
+  .board-chip {
+    flex: 0 0 auto; min-height: 44px; padding: 8px 14px; cursor: pointer;
+    border: 1px solid var(--border); border-radius: 999px;
+    background: var(--surface); color: var(--navy); font-weight: 600; font-size: 13.5px;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .board-chip.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .board-chip-count {
+    background: #eceef5; color: var(--navy); border-radius: 999px;
+    font-size: 12px; font-weight: 700; padding: 0 7px;
+  }
+  .board-chip.active .board-chip-count { background: var(--purple); color: #fff; }
+  .board { flex-direction: column; min-height: 0; }
+  .board-col { display: none; width: 100%; min-width: 0; max-height: none; }
+  .board-col.board-col-active { display: flex; }
+  .board-col-body { overflow-y: visible; padding: 0 8px 12px; }
+  .lead-card { padding: 12px; }
+  .lead-card-actions select { min-height: 44px; padding: 8px; }
+
+  /* List: stacked cards replace the wide table. */
+  .lead-table-wrap { display: none; }
+  .lead-cards { display: flex; flex-direction: column; gap: 8px; }
+
+  /* Detail: single column, rows wrap, panel uses the full screen. */
+  .detail-panel { width: 100%; padding: 14px; }
+  .detail-head h2 { font-size: 20px; word-break: break-word; }
+  .detail-grid { grid-template-columns: 1fr; gap: 14px; }
+  .detail-row { flex-wrap: wrap; gap: 2px 10px; }
+  .detail-label { width: 108px; }
+  .detail-value { min-width: 0; }
+  .detail-value select, .detail-value input { min-height: 44px; }
+  .inline-edit { flex-wrap: wrap; }
+  .inline-edit input { flex: 1 1 160px; }
+  .note-form { flex-wrap: wrap; }
+  .note-form input { flex: 1 1 180px; min-height: 44px; }
+  .note-form .btn { min-height: 44px; }
+  .timeline-meta { flex-wrap: wrap; gap: 4px 10px; }
+  .transcript-thread { max-height: 60vh; }
+  .tt-row { max-width: 92%; }
+
+  /* Forms + buttons: comfortable touch targets. */
   .lead-form { grid-template-columns: 1fr; }
   .lead-form .span2 { grid-column: span 1; }
-  .search { width: 160px; }
-  .board-col { min-width: 82vw; width: 82vw; }
-  .detail-panel { width: 100%; }
+  .lead-form input, .lead-form select, .lead-form textarea { min-height: 44px; }
+  .btn { min-height: 44px; }
+  .btn-small { min-height: 38px; }
+  .form-actions { flex-wrap: wrap; }
+  .form-actions .btn { flex: 1 1 auto; }
 }

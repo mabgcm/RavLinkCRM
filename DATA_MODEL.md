@@ -5,8 +5,11 @@ Implements the target design in `~/workspace/ravlink-ai-agent/crm-plan.md` (§2.
 `ravlink`; every client business gets its own tenant id later (McAze pilot next).
 
 All timestamps are Firestore `Timestamp`s written with `serverTimestamp()` (Toronto time is a
-display concern; storage is UTC). Money, payment data, SINs, health data, voiceprints and full
-transcript text are **never** stored — transcripts/recordings are links/ids only.
+display concern; storage is UTC). Money, payment data, SINs, health data and voiceprints are
+**never** stored. Call recordings are links only. Call transcript text: originally links/ids
+only, but by **owner decision on 2026-12-23** the cleaned transcript turns are now stored on
+the call record (see `calls` below) so the panel can render conversations natively; calls
+recorded before that change are fetched on demand via the `getTranscript` function.
 
 ---
 
@@ -94,6 +97,7 @@ Append-only timeline per lead.
 | `channel` | string | Source channel of the interaction |
 | `score` / `scoreReason` | string | Present on `created` and re-score events |
 | `transcriptUrl` / `recordingUrl` | string | Links for this interaction, if any |
+| `elevenLabsConversationId` | string | Voice activities only — matches the activity to its `calls` record (and its stored transcript) |
 | `actor` | string | `agent` \| `system` \| user display name |
 | `createdAt` | timestamp | |
 
@@ -110,7 +114,15 @@ One doc per voice call handled by the AI receptionist.
 | `durationSec` | number | From ElevenLabs metadata, when provided |
 | `summary` | string | Post-call summary (ElevenLabs `transcript_summary`) |
 | `transcriptUrl` / `recordingUrl` | string | Links only |
+| `transcriptTurns` | array | **Optional** — cleaned transcript turns `[{ role: "agent"\|"user", text, secs }]` from the post-call webhook payload (max 300 turns, each text ≤ 4000 chars). Stored since 2026-12-23 by owner decision so the panel renders the conversation without leaving the CRM. Absent when the webhook carried no transcript |
 | `createdAt` | timestamp | |
+
+Calls recorded before transcripts were stored (no `transcriptTurns`) are served on demand by
+the `getTranscript` Cloud Function: the panel calls it with the signed-in user's Firebase ID
+token, the function checks `users/{uid}.tenantId`, verifies a `calls` doc with that
+`elevenLabsConversationId` exists under the tenant (otherwise 404), then reads the
+conversation from the ElevenLabs API (`ELEVENLABS_API_KEY`; when unset it returns
+`501 { error: "not_configured" }` and the panel offers the ElevenLabs link instead).
 
 ## `tenants/{tenantId}/channelLogs/{logId}`
 
