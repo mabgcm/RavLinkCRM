@@ -179,3 +179,10 @@ its own HMAC secret (step 2).
   before any redeploy, preserve the current value from the shell copy, or
   the voice endpoint silently falls back to header auth and real
   ElevenLabs calls start failing with 401.
+- Current Cloud Shell working copy (2026-12-23): `~/ravlink-crm-v4`,
+  deployed for the transcript release (stored transcripts + the
+  `getTranscript` function). `ELEVENLABS_API_KEY` (key name "Rav Link
+  CRM", ElevenAgents Read, created 2026-12-23 under the bugucam
+  ElevenLabs account) exists ONLY in that copy's `functions/.env` too —
+  preserve both secrets before any redeploy. A backup of the pre-v4 env
+  sits at `~/preserved.env` in the same Cloud Shell home.

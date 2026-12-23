@@ -23,10 +23,10 @@
 
 const { onRequest } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
-const crypto = require("crypto");
 const { getFirestore } = require("firebase-admin/firestore");
 const { processIntake } = require("./lib/intake");
 const { cleanTranscriptTurns } = require("./lib/transcript");
+const { webhookSecretFor, verifyRequestSignature } = require("./lib/elevenlabs");
 
 admin.initializeApp();
 const db = getFirestore();
@@ -50,30 +50,16 @@ function authorized(req, siteTokenOk) {
 
 /**
  * ElevenLabs post-call webhooks cannot send custom headers — ElevenLabs
- * signs each request instead (header `ElevenLabs-Signature: t=<unix>,v0=<hex
- * HMAC-SHA256 of "<t>.<raw body>">` with the webhook's own secret). When
- * ELEVENLABS_WEBHOOK_SECRET is set, the voice endpoint accepts ONLY validly
- * signed requests; until then it falls back to the shared-secret header.
+ * signs each request instead (header `ElevenLabs-Signature`). Secrets are
+ * per tenant (lib/elevenlabs.js): ELEVENLABS_WEBHOOK_SECRET_<TENANT> wins
+ * when set, ELEVENLABS_WEBHOOK_SECRET is the default tenant's. When a
+ * secret exists FOR THIS TENANT, the voice endpoint accepts only validly
+ * signed requests; a tenant with no secret of its own never inherits the
+ * default tenant's, so its signed requests are rejected and only the
+ * shared-secret header path remains (which only our own tests use).
  */
-function verifyElevenLabsSignature(req) {
-  const secret = process.env.ELEVENLABS_WEBHOOK_SECRET;
-  if (!secret) return false;
-  const header = req.get("ElevenLabs-Signature") || "";
-  const parts = {};
-  for (const kv of header.split(",")) {
-    const i = kv.indexOf("=");
-    if (i > 0) parts[kv.slice(0, i).trim()] = kv.slice(i + 1).trim();
-  }
-  const t = parts.t;
-  const v0 = parts.v0;
-  if (!t || !v0) return false;
-  const ts = Number(t);
-  if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 30 * 60) return false;
-  const raw = req.rawBody ? req.rawBody.toString("utf8") : JSON.stringify(req.body || {});
-  const expected = crypto.createHmac("sha256", secret).update(`${t}.${raw}`).digest("hex");
-  const a = Buffer.from(expected);
-  const b = Buffer.from(v0);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+function verifyElevenLabsSignature(req, tenantId) {
+  return verifyRequestSignature(req, tenantId);
 }
 
 function tenantOf(req) {
@@ -163,9 +149,11 @@ function mapWhatsApp(body) {
 }
 
 exports.elevenLabsWebhook = onRequest({ region: REGION }, (req, res) => {
-  // Once the ElevenLabs HMAC secret is configured, only signed requests pass.
-  const preAuthorized = process.env.ELEVENLABS_WEBHOOK_SECRET
-    ? verifyElevenLabsSignature(req)
+  // Once an ElevenLabs HMAC secret is configured FOR THIS TENANT, only
+  // requests signed with that tenant's secret pass as pre-authorized.
+  const tenantId = tenantOf(req);
+  const preAuthorized = webhookSecretFor(tenantId)
+    ? verifyElevenLabsSignature(req, tenantId)
     : false;
   handleIntake(req, res, "voice", mapElevenLabs(req.body || {}), { preAuthorized });
 });
