@@ -8,6 +8,7 @@ const {
   normalizeName,
 } = require("./normalize");
 const { scoreLead } = require("./scoring");
+const { cleanSourceContent } = require("./source");
 const { findExactDuplicate, isPossibleDuplicate, mergeLeads } = require("./dedup");
 const { notifyOwner } = require("./notify");
 
@@ -40,12 +41,16 @@ async function loadTenantConfig(db, tenantId) {
  *   raw intake: { name, businessName, phone, email, area, service, timing,
  *   decisionMaker, budgetSignal, summary, language, urgency, complaint,
  *   sourceDetail, marketingConsent, transcriptUrl, recordingUrl,
- *   elevenLabsConversationId, durationSec, transcriptTurns, flags }
+ *   elevenLabsConversationId, durationSec, transcriptTurns, flags,
+ *   sourceContent } — sourceContent is the channel's raw material
+ *   (WhatsApp thread / form answers / email), cleaned by lib/source.js
+ *   and stored on the activity so the panel shows the lead's origin.
  * @returns {Promise<{status: "created"|"merged"|"logged", score, reason, leadId?}>}
  */
 async function processIntake(db, { tenantId, source, data }) {
   const config = await loadTenantConfig(db, tenantId);
   const now = FieldValue.serverTimestamp();
+  const sourceContent = cleanSourceContent(data.sourceContent);
 
   const phoneKey = normalizePhone(data.phone);
   const emailKey = normalizeEmail(data.email);
@@ -82,6 +87,7 @@ async function processIntake(db, { tenantId, source, data }) {
       summary: data.summary || "",
       complaint: Boolean(data.complaint),
       rawRef: data.elevenLabsConversationId || data.rawRef || "",
+      ...(sourceContent ? { sourceContent } : {}),
       createdAt: now,
     });
     if (data.complaint) {
@@ -167,6 +173,7 @@ async function processIntake(db, { tenantId, source, data }) {
       ...(source === "voice" && data.elevenLabsConversationId
         ? { elevenLabsConversationId: data.elevenLabsConversationId }
         : {}),
+      ...(sourceContent ? { sourceContent } : {}),
       actor: "agent",
       createdAt: now,
     });
@@ -194,6 +201,7 @@ async function processIntake(db, { tenantId, source, data }) {
     ...(source === "voice" && data.elevenLabsConversationId
       ? { elevenLabsConversationId: data.elevenLabsConversationId }
       : {}),
+    ...(sourceContent ? { sourceContent } : {}),
     actor: "agent",
     createdAt: now,
   });

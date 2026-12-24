@@ -83,25 +83,68 @@ function CallTranscript({ tenantId, conversationId, storedTurns, transcriptUrl }
         <TranscriptThread turns={state.turns || []} />
       )}
       {open && !storedTurns && state.status === "not-configured" && (
-        <div className="transcript-note">
-          Transcript fetch is not configured yet — open in ElevenLabs
-          {transcriptUrl && (
-            <>
-              {" · "}
-              <a href={transcriptUrl} target="_blank" rel="noreferrer">Open in ElevenLabs</a>
-            </>
+        <div className="transcript-note">Transcript fetch is not configured yet.</div>
+      )}
+      {open && !storedTurns && state.status === "error" && (
+        <div className="transcript-note">Could not load the transcript.</div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * "View source" toggle for one activity: the raw material the lead came
+ * from, stored on the activity at intake — the WhatsApp conversation,
+ * the website form's answers, or the email itself.
+ */
+function SourceContent({ content }) {
+  const [open, setOpen] = useState(false);
+  if (!content || !content.type) return null;
+  return (
+    <div className="transcript">
+      <button type="button" className="btn btn-small" onClick={() => setOpen(!open)}>
+        {open ? "Hide source" : "View source"}
+      </button>
+      {open && content.type === "whatsapp" && (
+        <div className="transcript-thread">
+          {(content.turns || []).map((t, i) => (
+            <div key={i} className={`tt-row ${t.role === "assistant" ? "agent" : "user"}`}>
+              <div className="tt-meta">{t.role === "assistant" ? "Assistant" : "Customer"}</div>
+              <div className="tt-bubble">{t.text}</div>
+            </div>
+          ))}
+          {(content.turns || []).length === 0 && (
+            <div className="transcript-note">No messages were captured for this conversation.</div>
           )}
         </div>
       )}
-      {open && !storedTurns && state.status === "error" && (
-        <div className="transcript-note">
-          Could not load the transcript.
-          {transcriptUrl && (
-            <>
-              {" "}
-              <a href={transcriptUrl} target="_blank" rel="noreferrer">Open in ElevenLabs</a>
-            </>
+      {open && content.type === "form" && (
+        <div className="source-fields">
+          {(content.fields || []).map((f, i) => (
+            <div className="detail-row" key={i}>
+              <span className="detail-label">{f.label}</span>
+              <span className="detail-value">{f.value}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {open && content.type === "email" && (
+        <div className="source-email">
+          <div className="detail-row">
+            <span className="detail-label">From</span>
+            <span className="detail-value">{content.from || "—"}</span>
+          </div>
+          <div className="detail-row">
+            <span className="detail-label">Subject</span>
+            <span className="detail-value">{content.subject || "—"}</span>
+          </div>
+          {content.date && (
+            <div className="detail-row">
+              <span className="detail-label">Date</span>
+              <span className="detail-value">{content.date}</span>
+            </div>
           )}
+          <div className="source-email-body">{content.body}</div>
         </div>
       )}
     </div>
@@ -109,8 +152,7 @@ function CallTranscript({ tenantId, conversationId, storedTurns, transcriptUrl }
 }
 
 /** Match a timeline activity to its call record (by conversation id, else by transcript link). */
-function findCall(activity, calls) {
-  if (activity.elevenLabsConversationId) {
+function findCall(activity, calls) {  if (activity.elevenLabsConversationId) {
     return calls.find((c) => c.elevenLabsConversationId === activity.elevenLabsConversationId) || null;
   }
   if (activity.transcriptUrl) {
@@ -265,11 +307,6 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                 <a href={lead.appointmentLink} target="_blank" rel="noreferrer">Open event</a>
               </Row>
             )}
-            {lead.transcriptUrl && (
-              <Row label="Transcript">
-                <a href={lead.transcriptUrl} target="_blank" rel="noreferrer">Open transcript</a>
-              </Row>
-            )}
             {lead.recordingUrl && (
               <Row label="Recording">
                 <a href={lead.recordingUrl} target="_blank" rel="noreferrer">Open recording</a>
@@ -325,9 +362,6 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                   </div>
                   <div>{a.summary}</div>
                   {a.scoreReason && <div className="timeline-sub">{a.scoreReason}</div>}
-                  {a.transcriptUrl && (
-                    <a href={a.transcriptUrl} target="_blank" rel="noreferrer">Transcript</a>
-                  )}
                   {convId && (
                     <CallTranscript
                       tenantId={tenantId}
@@ -336,6 +370,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                       transcriptUrl={a.transcriptUrl || call?.transcriptUrl || lead.transcriptUrl || ""}
                     />
                   )}
+                  {a.sourceContent && <SourceContent content={a.sourceContent} />}
                 </li>
               );
             })}

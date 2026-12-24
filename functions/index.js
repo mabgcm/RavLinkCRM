@@ -120,9 +120,11 @@ function mapElevenLabs(body) {
     // through and stored on the call record (see lib/intake.js callRecord)
     // so the panel can render the conversation natively.
     transcriptTurns: cleanTranscriptTurns(d.transcript),
-    transcriptUrl: conversationId
-      ? `https://elevenlabs.io/app/conversational-ai/conversations/${conversationId}`
-      : "",
+    // No ElevenLabs page URL is stored: their conversation-page URL format
+    // died (links land on a "Page not found" page — verified 2026-12-23),
+    // and the panel renders transcripts natively from the stored turns /
+    // the getTranscript function, keyed by elevenLabsConversationId.
+    transcriptUrl: "",
   };
 }
 
@@ -143,6 +145,7 @@ function mapWhatsApp(body) {
     complaint: Boolean(body.complaint),
     marketingConsent: Boolean(body.marketingConsent),
     sourceDetail: body.sourceDetail || "",
+    sourceContent: body.sourceContent || null,
     transcriptUrl: body.transcriptUrl || "",
     flags: body.flags || {},
   };

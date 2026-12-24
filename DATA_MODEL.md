@@ -98,6 +98,7 @@ Append-only timeline per lead.
 | `score` / `scoreReason` | string | Present on `created` and re-score events |
 | `transcriptUrl` / `recordingUrl` | string | Links for this interaction, if any |
 | `elevenLabsConversationId` | string | Voice activities only — matches the activity to its `calls` record (and its stored transcript) |
+| `sourceContent` | map | **Optional** — the raw material the lead came from (owner requirement 2026-12-23: the panel must show every lead's origin). Cleaned by `functions/lib/source.js`: WhatsApp → `{ type: "whatsapp", turns: [{ role, text }] }`; website form → `{ type: "form", fields: [{ label, value }] }`; email → `{ type: "email", from, subject, date, body }`. The panel renders it behind a "View source" toggle on the activity |
 | `actor` | string | `agent` \| `system` \| user display name |
 | `createdAt` | timestamp | |
 
