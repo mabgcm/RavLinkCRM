@@ -29,9 +29,13 @@ service cloud.firestore {
     }
 
     // Tenant root doc: members may read it (service areas, services, settings).
+    // Members may also update ONLY the `stages` field (custom pipeline
+    // columns from the panel); every other field stays console-managed.
     match /tenants/{tenantId} {
       allow read: if isTenantMember(tenantId);
-      allow write: if false;
+      allow update: if isTenantMember(tenantId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stages']);
+      allow create, delete: if false;
 
       // Everything under the tenant — leads and their activities, calls,
       // channelLogs, duplicateFlags — is readable/writable by that tenant's

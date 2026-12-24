@@ -127,7 +127,7 @@ function conversationIdOf(activity, call) {
   return m ? m[1] : "";
 }
 
-export default function LeadDetail({ lead, tenantId, actorName, onClose }) {
+export default function LeadDetail({ lead, tenantId, actorName, onClose, stages = STAGES }) {
   const [activities, setActivities] = useState([]);
   const [calls, setCalls] = useState([]);
   const [note, setNote] = useState("");
@@ -220,7 +220,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose }) {
                 value={lead.stage}
                 onChange={(e) => moveStage(tenantId, lead, e.target.value, actorName)}
               >
-                {STAGES.map((s) => (
+                {stages.map((s) => (
                   <option key={s.id} value={s.id}>{s.label}</option>
                 ))}
               </select>

@@ -1,8 +1,8 @@
 import React from "react";
-import { serviceLabel, sourceLabel, stageLabel } from "../lib/constants";
+import { STAGES, serviceLabel, sourceLabel, stageLabel } from "../lib/constants";
 import { leadAge } from "../lib/leads";
 
-export default function LeadList({ leads, onOpen }) {
+export default function LeadList({ leads, onOpen, stages = STAGES }) {
   if (!leads.length) return <div className="empty-state">No leads match.</div>;
   return (
     <>
@@ -37,7 +37,7 @@ export default function LeadList({ leads, onOpen }) {
                     {lead.score || "B"}
                   </span>
                 </td>
-                <td>{stageLabel(lead.stage)}</td>
+                <td>{stageLabel(lead.stage, stages)}</td>
                 <td>{leadAge(lead.createdAt)}</td>
                 <td>{lead.phone || "—"}</td>
               </tr>
@@ -58,7 +58,7 @@ export default function LeadList({ leads, onOpen }) {
             </div>
             {lead.businessName && <div className="lead-card-biz">{lead.businessName}</div>}
             <div className="lead-card-meta">
-              {serviceLabel(lead.service)} · {stageLabel(lead.stage)} · {sourceLabel(lead.source)}
+              {serviceLabel(lead.service)} · {stageLabel(lead.stage, stages)} · {sourceLabel(lead.source)}
             </div>
             <div className="lead-card-meta">
               {lead.area || "—"} · {leadAge(lead.createdAt)}

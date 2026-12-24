@@ -132,6 +132,18 @@ label.checkbox input { width: auto; }
   background: rgba(90, 43, 231, 0.06); border-radius: 8px;
   outline: 2px dashed var(--purple); outline-offset: -4px;
 }
+.board-add-col {
+  background: transparent; border: 2px dashed var(--border); min-width: 180px; width: 180px;
+  align-items: stretch; justify-content: flex-start;
+}
+.board-add-btn {
+  border: none; background: transparent; color: var(--muted); font-weight: 600;
+  padding: 14px 10px; cursor: pointer; width: 100%; text-align: left;
+}
+.board-add-btn:hover { color: var(--purple); }
+.board-chip-add { font-weight: 700; }
+.confirm-card form input { margin-bottom: 14px; }
+.confirm-card .confirm-error { margin-top: -6px; }
 .lead-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .lead-card-biz { color: var(--muted); font-size: 13px; }
 .lead-card-meta { color: var(--muted); font-size: 12.5px; margin-top: 2px; }

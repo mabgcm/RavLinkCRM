@@ -11,7 +11,22 @@ export const STAGES = [
   { id: "nurture", label: "Nurture" },
 ];
 
-export const stageLabel = (id) => (STAGES.find((s) => s.id === id) || {}).label || id || "—";
+export const stageLabel = (id, stages = STAGES) =>
+  (stages.find((s) => s.id === id) || {}).label || id || "—";
+
+/** Slug for a custom stage label, made unique against the existing ids. */
+export function makeStageId(label, existing = []) {
+  const base =
+    (label || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "stage";
+  const taken = new Set(existing.map((s) => s.id));
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}-${n}`)) n += 1;
+  return `${base}-${n}`;
+}
 
 export const SERVICES = [
   { id: "website-design", label: "Website Design" },

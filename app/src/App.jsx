@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { auth, db } from "./firebase-config";
-import { subscribeLeads } from "./lib/leads";
+import { subscribeLeads, subscribeTenantStages } from "./lib/leads";
+import { STAGES } from "./lib/constants";
 import Login from "./components/Login";
 import PipelineBoard from "./components/PipelineBoard";
 import LeadList from "./components/LeadList";
@@ -13,6 +14,7 @@ export default function App() {
   const [user, setUser] = useState(undefined); // undefined = still loading
   const [membership, setMembership] = useState(null);
   const [leads, setLeads] = useState([]);
+  const [tenantStages, setTenantStages] = useState(null);
   const [view, setView] = useState("board");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState(null);
@@ -51,6 +53,17 @@ export default function App() {
     });
     return unsub;
   }, [tenantId]);
+
+  useEffect(() => {
+    if (!tenantId) return;
+    const unsub = subscribeTenantStages(tenantId, setTenantStages, (err) =>
+      console.error("tenant stages subscription failed", err)
+    );
+    return unsub;
+  }, [tenantId]);
+
+  // Custom stages from the tenant doc win; otherwise the built-in defaults.
+  const stages = tenantStages && tenantStages.length ? tenantStages : STAGES;
 
   // Keep the open detail panel in sync with real-time updates.
   useEffect(() => {
@@ -114,9 +127,9 @@ export default function App() {
 
       <main className="main">
         {view === "board" ? (
-          <PipelineBoard leads={filtered} tenantId={tenantId} actorName={actorName} onOpen={setSelected} />
+          <PipelineBoard leads={filtered} tenantId={tenantId} actorName={actorName} onOpen={setSelected} stages={stages} />
         ) : (
-          <LeadList leads={filtered} onOpen={setSelected} />
+          <LeadList leads={filtered} onOpen={setSelected} stages={stages} />
         )}
       </main>
 
@@ -126,6 +139,7 @@ export default function App() {
           tenantId={tenantId}
           actorName={actorName}
           onClose={() => setSelected(null)}
+          stages={stages}
         />
       )}
       {showForm && (

@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
-import { STAGES, serviceLabel, sourceLabel } from "../lib/constants";
-import { leadAge, moveStage } from "../lib/leads";
+import { STAGES, makeStageId, serviceLabel, sourceLabel } from "../lib/constants";
+import { leadAge, moveStage, saveTenantStages } from "../lib/leads";
 
 function ScoreBadge({ score }) {
   return <span className={`badge badge-${(score || "B").toLowerCase()}`}>{score || "B"}</span>;
@@ -9,7 +9,7 @@ function ScoreBadge({ score }) {
 // Suppresses the click that can fire right after a drag ends on the same card.
 let lastDragEndAt = 0;
 
-export function LeadCard({ lead, tenantId, actorName, onOpen, dragging, onDragBegin, onDragFinish }) {
+export function LeadCard({ lead, tenantId, actorName, onOpen, stages, dragging, onDragBegin, onDragFinish }) {
   const grabBlocked = useRef(false);
 
   function handleDragStart(e) {
@@ -63,7 +63,7 @@ export function LeadCard({ lead, tenantId, actorName, onOpen, dragging, onDragBe
           value={lead.stage}
           onChange={(e) => moveStage(tenantId, lead, e.target.value, actorName)}
         >
-          {STAGES.map((s) => (
+          {stages.map((s) => (
             <option key={s.id} value={s.id}>
               Move to: {s.label}
             </option>
@@ -74,10 +74,10 @@ export function LeadCard({ lead, tenantId, actorName, onOpen, dragging, onDragBe
   );
 }
 
-export default function PipelineBoard({ leads, tenantId, actorName, onOpen }) {
+export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stages = STAGES }) {
   // Mobile only (CSS-gated): a stage switcher shows one column at a time.
   // Defaults to the first stage that has leads; desktop ignores this state.
-  const firstWithLeads = STAGES.find((s) => leads.some((l) => l.stage === s.id));
+  const firstWithLeads = stages.find((s) => leads.some((l) => l.stage === s.id));
   const [mobileStage, setMobileStage] = useState(null);
   const activeMobileStage = mobileStage || (firstWithLeads ? firstWithLeads.id : "new");
 
@@ -97,10 +97,45 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen }) {
     }
   }
 
+  // Add-a-stage dialog (the tenant's list is stored on the tenant doc).
+  const [showAddStage, setShowAddStage] = useState(false);
+  const [newStageName, setNewStageName] = useState("");
+  const [addError, setAddError] = useState("");
+  const [addingStage, setAddingStage] = useState(false);
+
+  function openAddStage() {
+    setNewStageName("");
+    setAddError("");
+    setShowAddStage(true);
+  }
+
+  async function submitAddStage(e) {
+    e.preventDefault();
+    const label = newStageName.trim();
+    if (!label) {
+      setAddError("Enter a stage name.");
+      return;
+    }
+    if (stages.some((s) => s.label.toLowerCase() === label.toLowerCase())) {
+      setAddError("A stage with that name already exists.");
+      return;
+    }
+    setAddingStage(true);
+    try {
+      await saveTenantStages(tenantId, [...stages, { id: makeStageId(label, stages), label }]);
+      setShowAddStage(false);
+    } catch (err) {
+      console.error("add stage failed", err);
+      setAddError("Could not save the stage. Please try again.");
+    } finally {
+      setAddingStage(false);
+    }
+  }
+
   return (
     <div className="board-wrap">
       <div className="board-switcher" role="tablist" aria-label="Pipeline stage">
-        {STAGES.map((stage) => {
+        {stages.map((stage) => {
           const count = leads.filter((l) => l.stage === stage.id).length;
           return (
             <button
@@ -114,9 +149,12 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen }) {
             </button>
           );
         })}
+        <button className="board-chip board-chip-add" onClick={openAddStage} aria-label="Add stage">
+          +
+        </button>
       </div>
       <div className="board">
-        {STAGES.map((stage) => {
+        {stages.map((stage) => {
           const inStage = leads.filter((l) => l.stage === stage.id);
           const isDropTarget = dragLead && dragOverStage === stage.id && dragLead.stage !== stage.id;
           return (
@@ -145,6 +183,7 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen }) {
                     tenantId={tenantId}
                     actorName={actorName}
                     onOpen={onOpen}
+                    stages={stages}
                     dragging={Boolean(dragLead && dragLead.id === lead.id)}
                     onDragBegin={setDragLead}
                     onDragFinish={() => {
@@ -158,7 +197,38 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen }) {
             </section>
           );
         })}
+        <section className="board-col board-add-col">
+          <button className="board-add-btn" onClick={openAddStage}>
+            + Add stage
+          </button>
+        </section>
       </div>
+
+      {showAddStage && (
+        <div className="confirm-overlay" onClick={() => !addingStage && setShowAddStage(false)}>
+          <div className="confirm-card" onClick={(e) => e.stopPropagation()}>
+            <h3>New stage</h3>
+            <form onSubmit={submitAddStage}>
+              <p>Add a new column to your pipeline. It appears on the board right away and leads can be moved into it.</p>
+              <input
+                autoFocus
+                placeholder="Stage name — e.g. Follow-up"
+                value={newStageName}
+                onChange={(e) => setNewStageName(e.target.value)}
+              />
+              {addError && <p className="confirm-error">{addError}</p>}
+              <div className="confirm-actions">
+                <button type="button" className="btn" onClick={() => setShowAddStage(false)} disabled={addingStage}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={addingStage}>
+                  {addingStage ? "Adding…" : "Add stage"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

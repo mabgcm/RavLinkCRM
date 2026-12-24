@@ -174,6 +174,25 @@ export async function updateLead(tenantId, leadId, fields) {
   });
 }
 
+/**
+ * The tenant's custom pipeline stages live on the tenant doc
+ * (tenants/{id}.stages: [{id, label}]). Absent/empty → the caller falls
+ * back to the built-in STAGES. Live subscription so every signed-in
+ * member sees stage changes immediately.
+ */
+export function subscribeTenantStages(tenantId, onData, onError) {
+  return onSnapshot(
+    doc(db, "tenants", tenantId),
+    (snap) => onData(snap.exists() ? snap.data().stages || null : null),
+    onError
+  );
+}
+
+/** Save the tenant's full stage list. Rules allow members to update ONLY this field. */
+export async function saveTenantStages(tenantId, stages) {
+  await updateDoc(doc(db, "tenants", tenantId), { stages });
+}
+
 export async function moveStage(tenantId, lead, stage, actorName) {
   const fields = { stage };
   if (stage === "lost" && !lead.lossReason) fields.lossReason = "Other";
