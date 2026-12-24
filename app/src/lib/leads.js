@@ -3,6 +3,7 @@ import {
   doc,
   addDoc,
   updateDoc,
+  deleteDoc,
   query,
   where,
   orderBy,
@@ -211,6 +212,21 @@ export async function markOptOut(tenantId, lead, actorName) {
     summary: "Marked as opted out. No further outreach.",
     actor: actorName || "user",
   });
+}
+
+/**
+ * Permanently delete a lead and everything attached to it: the activity
+ * timeline (subcollection under the lead doc), the tenant-level call
+ * records carrying this leadId, then the lead doc itself. Tenant members
+ * may write under their tenant (firestore.rules), which includes delete.
+ * Irreversible — the UI confirms before calling this.
+ */
+export async function deleteLead(tenantId, leadId) {
+  const acts = await getDocs(activitiesCollection(tenantId, leadId));
+  await Promise.all(acts.docs.map((d) => deleteDoc(d.ref)));
+  const callSnap = await getDocs(query(callsCollection(tenantId), where("leadId", "==", leadId)));
+  await Promise.all(callSnap.docs.map((d) => deleteDoc(d.ref)));
+  await deleteDoc(doc(db, "tenants", tenantId, "leads", leadId));
 }
 
 // ------------------------------------------------------------------ display

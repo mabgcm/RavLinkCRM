@@ -5,7 +5,7 @@ import {
 } from "../lib/constants";
 import {
   subscribeActivities, subscribeCalls, fetchTranscript,
-  addNote, markOptOut, moveStage, updateLead, fmtDateTime,
+  addNote, markOptOut, moveStage, updateLead, deleteLead, fmtDateTime,
 } from "../lib/leads";
 
 function Row({ label, children }) {
@@ -165,6 +165,21 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose }) {
     await markOptOut(tenantId, lead, actorName);
   }
 
+  const [deleting, setDeleting] = useState(false);
+
+  async function onDelete() {
+    if (!window.confirm(`Delete ${lead.name || "this lead"} permanently? This removes the lead, its activity history and its call records. This cannot be undone.`)) return;
+    setDeleting(true);
+    try {
+      await deleteLead(tenantId, lead.id);
+      onClose();
+    } catch (err) {
+      console.error("delete lead failed", err);
+      setDeleting(false);
+      window.alert("Could not delete this lead. Please try again.");
+    }
+  }
+
   async function saveNextStep() {
     await updateLead(tenantId, lead.id, { nextStep });
   }
@@ -271,6 +286,12 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose }) {
               ) : (
                 <button className="btn btn-danger btn-small" onClick={onOptOut}>Mark opt-out</button>
               )}
+            </Row>
+            <Row label="Delete">
+              <button className="btn btn-danger btn-small" onClick={onDelete} disabled={deleting}>
+                {deleting ? "Deleting…" : "Delete lead"}
+              </button>{" "}
+              <span className="timeline-sub">Permanent — removes the lead, its activity and call records.</span>
             </Row>
           </section>
         </div>
