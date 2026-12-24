@@ -165,10 +165,16 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose }) {
     await markOptOut(tenantId, lead, actorName);
   }
 
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
-  async function onDelete() {
-    if (!window.confirm(`Delete ${lead.name || "this lead"} permanently? This removes the lead, its activity history and its call records. This cannot be undone.`)) return;
+  function askDelete() {
+    setDeleteError("");
+    setConfirmingDelete(true);
+  }
+
+  async function confirmDelete() {
     setDeleting(true);
     try {
       await deleteLead(tenantId, lead.id);
@@ -176,7 +182,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose }) {
     } catch (err) {
       console.error("delete lead failed", err);
       setDeleting(false);
-      window.alert("Could not delete this lead. Please try again.");
+      setDeleteError("Could not delete this lead. Please try again.");
     }
   }
 
@@ -288,8 +294,8 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose }) {
               )}
             </Row>
             <Row label="Delete">
-              <button className="btn btn-danger btn-small" onClick={onDelete} disabled={deleting}>
-                {deleting ? "Deleting…" : "Delete lead"}
+              <button className="btn btn-danger btn-small" onClick={askDelete}>
+                Delete lead
               </button>{" "}
               <span className="timeline-sub">Permanent — removes the lead, its activity and call records.</span>
             </Row>
@@ -337,6 +343,27 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose }) {
           </ul>
         </section>
       </div>
+
+      {confirmingDelete && (
+        <div className="confirm-overlay" onClick={() => !deleting && setConfirmingDelete(false)}>
+          <div className="confirm-card" onClick={(e) => e.stopPropagation()}>
+            <h3>Delete this lead?</h3>
+            <p>
+              <strong>{lead.name || "This lead"}</strong> will be permanently deleted,
+              together with its activity history and call records. This cannot be undone.
+            </p>
+            {deleteError && <p className="confirm-error">{deleteError}</p>}
+            <div className="confirm-actions">
+              <button className="btn" onClick={() => setConfirmingDelete(false)} disabled={deleting}>
+                Cancel
+              </button>
+              <button className="btn btn-danger-solid" onClick={confirmDelete} disabled={deleting}>
+                {deleting ? "Deleting…" : "Delete permanently"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
