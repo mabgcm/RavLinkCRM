@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import { signInWithEmailAndPassword } from "firebase/auth";
 import { auth } from "../firebase-config";
+import { useLang, LanguageSwitcher } from "../lib/i18n";
 
 export default function Login() {
+  const { t } = useLang();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -15,7 +17,7 @@ export default function Login() {
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (err) {
-      setError("Sign-in failed. Check the email and password.");
+      setError(t("signInError"));
       console.error(err);
     } finally {
       setBusy(false);
@@ -26,9 +28,9 @@ export default function Login() {
     <div className="login-wrap">
       <form className="login-card" onSubmit={onSubmit}>
         <div className="login-logo">Rav Link <span>CRM</span></div>
-        <p className="login-sub">Qualified leads only. Sign in to your pipeline.</p>
+        <p className="login-sub">{t("loginSub")}</p>
         <label>
-          Email
+          {t("email")}
           <input
             type="email"
             autoComplete="username"
@@ -38,7 +40,7 @@ export default function Login() {
           />
         </label>
         <label>
-          Password
+          {t("password")}
           <input
             type="password"
             autoComplete="current-password"
@@ -49,8 +51,12 @@ export default function Login() {
         </label>
         {error && <div className="form-error">{error}</div>}
         <button className="btn btn-primary btn-block" type="submit" disabled={busy}>
-          {busy ? "Signing in…" : "Sign in"}
+          {busy ? t("signingIn") : t("signIn")}
         </button>
+        <div className="login-lang">
+          <span>{t("language")}</span>
+          <LanguageSwitcher />
+        </div>
       </form>
     </div>
   );

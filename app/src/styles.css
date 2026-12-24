@@ -34,7 +34,13 @@ body {
   font-size: 15px;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  /* Page-level guard: nothing may push the page sideways. `clip` (unlike
+     `hidden`) creates no scroll container, so the sticky sidebar keeps
+     working. */
+  overflow-x: hidden;
+  overflow-x: clip;
 }
+img, svg, video { max-width: 100%; }
 
 button, input, select, textarea { font: inherit; }
 input, select, textarea {
@@ -44,6 +50,7 @@ input, select, textarea {
   background: var(--surface);
   color: var(--text);
   width: 100%;
+  min-width: 0;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 input:focus, select:focus, textarea:focus {
@@ -158,7 +165,20 @@ label.checkbox input { width: auto; }
 .sidebar-foot {
   margin-top: auto; border-top: 1px solid rgba(255, 255, 255, 0.12);
   padding-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  flex-wrap: wrap;
 }
+
+/* Language switcher (sidebar + login screen). */
+.lang-select { width: auto; padding: 6px 8px; font-size: 13px; font-weight: 600; }
+.sidebar .lang-select {
+  background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.22); color: #fff;
+}
+.sidebar .lang-select option { color: var(--text); }
+.login-lang {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  color: var(--muted); font-size: 13.5px; font-weight: 500;
+}
+.lang-prompt-actions { display: flex; flex-direction: column; gap: 10px; }
 .user-chip { font-size: 13px; color: #c6cde0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar .btn-ghost { color: #c6cde0; }
 .sidebar .btn-ghost:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
@@ -220,7 +240,7 @@ label.checkbox input { width: auto; }
 .lead-card-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; }
 .lead-card-biz { color: var(--muted); font-size: 13px; margin-top: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lead-card-meta { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
-.lead-card-next { color: var(--navy); font-size: 12.5px; font-weight: 600; margin-top: 7px; }
+.lead-card-next { color: var(--navy); font-size: 12.5px; font-weight: 600; margin-top: 7px; word-break: break-word; }
 .board-col-title { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 .stage-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
 .lead-card-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
@@ -234,7 +254,7 @@ label.checkbox input { width: auto; }
 
 /* ------------------------------------------------------------- list */
 .lead-table-wrap {
-  overflow-x: auto; background: var(--surface); border: 1px solid var(--border);
+  overflow-x: auto; max-width: 100%; background: var(--surface); border: 1px solid var(--border);
   border-radius: 14px; box-shadow: var(--shadow-sm);
 }
 .lead-table { border-collapse: collapse; width: 100%; min-width: 860px; }
@@ -269,7 +289,7 @@ label.checkbox input { width: auto; }
 }
 .detail-title { display: flex; align-items: center; gap: 13px; min-width: 0; }
 .detail-head h2 { margin: 0; color: var(--navy); font-size: 20px; font-weight: 800; letter-spacing: -0.3px; }
-.detail-sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.detail-sub { color: var(--muted); font-size: 13px; margin-top: 2px; word-break: break-word; }
 .detail-close { font-size: 15px; padding: 6px 10px; }
 
 /* Stage tracker under the detail header (segmented progress bar). */
@@ -312,7 +332,7 @@ label.checkbox input { width: auto; }
 }
 .timeline-list li.timeline-empty { border: 0; color: var(--muted); margin-left: 0; padding-left: 0; }
 .timeline-list li.timeline-empty::before { display: none; }
-.timeline-meta { display: flex; gap: 10px; color: var(--muted); font-size: 12px; }
+.timeline-meta { display: flex; gap: 10px; color: var(--muted); font-size: 12px; flex-wrap: wrap; overflow-wrap: anywhere; }
 .timeline-type { font-weight: 700; color: var(--navy); text-transform: uppercase; letter-spacing: 0.4px; }
 .timeline-sub { color: var(--muted); font-size: 13px; }
 
@@ -345,14 +365,23 @@ label.checkbox input { width: auto; }
 .stage-manager select { margin-bottom: 14px; }
 .stage-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
 .stage-row { display: flex; align-items: center; gap: 6px; }
-.stage-row input { flex: 1; }
+.stage-row input { flex: 1; min-width: 0; }
 .stage-count {
   min-width: 26px; text-align: center; color: var(--muted); font-size: 13px;
   background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 1px 6px;
 }
-.stage-add-form { display: flex; gap: 6px; align-items: stretch; }
-.confirm-card .stage-add-form input { flex: 1; margin-bottom: 0; }
-.confirm-card .stage-add-form select { width: auto; margin-bottom: 0; }
+.stage-add-form { display: flex; gap: 6px; align-items: stretch; flex-wrap: wrap; }
+.confirm-card .stage-add-form input { flex: 1 1 160px; min-width: 0; margin-bottom: 0; }
+.confirm-card .stage-add-form select { width: auto; max-width: 100%; min-width: 0; margin-bottom: 0; }
+
+/* ------------------------------------------------------- scoring settings */
+.scoring-settings { max-width: 480px; }
+.scoring-form { display: flex; flex-direction: column; gap: 13px; }
+.scoring-form input[type="number"] { max-width: 120px; }
+
+/* ------------------------------------------------------- translate bar */
+.translate-bar { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.translate-bar .transcript-note { margin-top: 0; }
 
 /* ------------------------------------------------------------- transcript */
 .transcript { margin-top: 8px; }
@@ -389,29 +418,32 @@ label.checkbox input { width: auto; }
 
   /* Sidebar collapses into a top strip. */
   .app { flex-direction: column; }
+  .content { min-width: 0; max-width: 100%; }
   .sidebar {
-    width: 100%; height: auto; position: static; flex-direction: row; align-items: center;
+    width: 100%; max-width: 100%; height: auto; position: static; flex-direction: row; align-items: center;
     padding: 10px 12px; gap: 10px; flex-wrap: wrap;
   }
-  .brand { padding: 0; }
+  .brand { padding: 0; min-width: 0; }
   .brand-mark { width: 30px; height: 30px; font-size: 12.5px; }
   .brand-name { font-size: 15.5px; }
-  .side-nav { flex-direction: row; gap: 6px; }
+  .side-nav { flex-direction: row; flex-wrap: wrap; gap: 6px; min-width: 0; }
   .side-nav button { width: auto; padding: 8px 10px; min-height: 44px; }
   .nav-count { display: none; }
   .sidebar-foot { margin: 0 0 0 auto; border: 0; padding: 0; }
   .user-chip { display: none; }
   .sidebar .btn { min-height: 44px; }
+  .lang-select { min-height: 44px; }
 
   .page-head { padding: 12px 12px 2px; gap: 10px; }
+  .page-title { min-width: 0; }
   .page-title h1 { font-size: 19px; }
-  .page-actions { width: 100%; }
-  .search { flex: 1 1 140px; width: auto; min-height: 44px; }
+  .page-actions { width: 100%; min-width: 0; }
+  .search { flex: 1 1 140px; width: auto; min-width: 0; min-height: 44px; }
   .page-actions .btn { min-height: 44px; }
 
   /* Board: chip switcher on top, exactly one stage column visible. */
   .board-switcher {
-    display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 10px;
+    display: flex; gap: 8px; overflow-x: auto; max-width: 100%; min-width: 0; padding: 2px 2px 10px;
     -webkit-overflow-scrolling: touch; scrollbar-width: none;
   }
   .board-switcher::-webkit-scrollbar { display: none; }
@@ -427,11 +459,15 @@ label.checkbox input { width: auto; }
     font-size: 12px; font-weight: 700; padding: 0 7px;
   }
   .board-chip.active .board-chip-count { background: var(--purple); color: #fff; }
-  .board { flex-direction: column; min-height: 0; }
-  .board-col { display: none; width: 100%; min-width: 0; max-height: none; }
+  .board { flex-direction: column; min-height: 0; min-width: 0; }
+  .board-col { display: none; width: 100%; min-width: 0; max-width: 100%; max-height: none; }
   .board-col.board-col-active { display: flex; }
-  .board-col-body { overflow-y: visible; padding: 2px 8px 12px; }
-  .lead-card { padding: 12px; }
+  .board-col-body { overflow-y: visible; padding: 2px 8px 12px; min-width: 0; }
+  .board-col-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lead-card { padding: 12px; min-width: 0; max-width: 100%; }
+  /* Clutter trim on small screens: board cards keep name, business, score,
+     source, age and next-step; the service · area meta line is hidden. */
+  .board .lead-card-meta { display: none; }
   .lead-card-actions select { min-height: 44px; padding: 8px; }
 
   /* List: stacked cards replace the wide table. */

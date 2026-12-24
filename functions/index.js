@@ -7,6 +7,7 @@
  *   POST /whatsappIntake?tenant=ravlink      WhatsApp bot intake
  *   GET  /health
  *   GET|POST /getTranscript?tenant=&conversationId=   Panel transcript fetch
+ *   POST /translateContent                   Panel conversation translation
  *
  * Both intake endpoints require the shared-secret header:
  *   x-intake-secret: <INTAKE_SECRET env>
@@ -26,7 +27,9 @@ const admin = require("firebase-admin");
 const { getFirestore } = require("firebase-admin/firestore");
 const { processIntake } = require("./lib/intake");
 const { cleanTranscriptTurns } = require("./lib/transcript");
+const { cleanTranslateRequest } = require("./lib/translate");
 const { webhookSecretFor, verifyRequestSignature } = require("./lib/elevenlabs");
+const { Translate } = require("@google-cloud/translate").v2;
 
 admin.initializeApp();
 const db = getFirestore();
@@ -260,5 +263,67 @@ exports.getTranscript = onRequest({ region: REGION, cors: true }, async (req, re
   } catch (err) {
     console.error("[getTranscript] failed:", err);
     res.status(500).json({ error: "internal" });
+  }
+});
+
+/**
+ * POST /translateContent  { tenant?, texts: string[], targetLang: "en"|"tr" }
+ *
+ * Panel feature: translate a call transcript / WhatsApp thread into the
+ * signed-in user's CRM language. Auth is a Firebase ID token (like
+ * getTranscript) — the caller must have a users/{uid} membership doc; a
+ * body.tenant that disagrees with the membership is a 403. Translation
+ * runs through the Google Cloud Translation API (v2 client) with the
+ * functions service account — the project comes from the runtime
+ * (GCLOUD_PROJECT). Input is cleaned/capped by lib/translate.js; text
+ * content is NEVER logged. A failed upstream call is a 502 and the panel
+ * shows a friendly localized note.
+ */
+exports.translateContent = onRequest({ region: REGION, cors: true }, async (req, res) => {
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "method_not_allowed" });
+    return;
+  }
+  const header = req.get("Authorization") || "";
+  const bearer = header.match(/^Bearer (.+)$/);
+  if (!bearer) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  let uid;
+  try {
+    uid = (await admin.auth().verifyIdToken(bearer[1])).uid;
+  } catch (err) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+
+  const body = req.body || {};
+  const clean = cleanTranslateRequest(body);
+  if (clean.error) {
+    res.status(400).json({ error: clean.error });
+    return;
+  }
+
+  try {
+    const memberSnap = await db.doc(`users/${uid}`).get();
+    const memberTenant = memberSnap.exists ? memberSnap.data().tenantId : null;
+    if (!memberTenant || (body.tenant && body.tenant !== memberTenant)) {
+      res.status(403).json({ error: "forbidden" });
+      return;
+    }
+
+    const projectId =
+      process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || undefined;
+    const client = new Translate({ projectId });
+    const [result] = await client.translate(clean.texts, clean.targetLang);
+    const list = Array.isArray(result) ? result : [result];
+    res.status(200).json({
+      translations: list.map((x) => (typeof x === "string" ? x : "")),
+    });
+  } catch (err) {
+    // Log only the failure class/code — never the text content.
+    console.error(`[translateContent] upstream failed (${(err && err.code) || "unknown"})`);
+    res.status(502).json({ error: "translation_failed" });
   }
 });

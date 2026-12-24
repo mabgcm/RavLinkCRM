@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { SERVICES, SERVICE_AREAS, TIMING_OPTIONS, OWNERS, SCORES } from "../lib/constants";
 import { createLead } from "../lib/leads";
+import { useLang, labelOr } from "../lib/i18n";
 
 const EMPTY = {
   name: "",
@@ -24,6 +25,7 @@ const EMPTY = {
 };
 
 export default function LeadForm({ tenantId, actorName, onClose, onOpenLead }) {
+  const { t } = useLang();
   const [form, setForm] = useState(EMPTY);
   const [error, setError] = useState("");
   const [duplicate, setDuplicate] = useState(null);
@@ -38,11 +40,11 @@ export default function LeadForm({ tenantId, actorName, onClose, onOpenLead }) {
     e.preventDefault();
     setError("");
     setDuplicate(null);
-    if (!form.name.trim()) return setError("Name is required.");
+    if (!form.name.trim()) return setError(t("form.nameRequired"));
     if (!form.phone.trim() && !form.email.trim())
-      return setError("At least one contact channel (phone or email) is required.");
+      return setError(t("form.contactRequired"));
     if (!form.scoreReason.trim())
-      return setError("Score reason is required — every score must be explainable.");
+      return setError(t("form.scoreReasonRequired"));
     setBusy(true);
     try {
       const normalized = {
@@ -58,7 +60,7 @@ export default function LeadForm({ tenantId, actorName, onClose, onOpenLead }) {
       }
     } catch (err) {
       console.error(err);
-      setError("Could not save the lead. Try again.");
+      setError(t("form.saveError"));
     } finally {
       setBusy(false);
     }
@@ -68,14 +70,14 @@ export default function LeadForm({ tenantId, actorName, onClose, onOpenLead }) {
     <div className="detail-overlay" onClick={onClose}>
       <div className="detail-panel form-panel" onClick={(e) => e.stopPropagation()}>
         <header className="detail-head">
-          <h2>Add lead</h2>
-          <button className="btn btn-ghost" onClick={onClose} aria-label="Close">✕</button>
+          <h2>{t("form.title")}</h2>
+          <button className="btn btn-ghost" onClick={onClose} aria-label={t("close")}>✕</button>
         </header>
 
         {duplicate && (
           <div className="dup-warning">
-            This contact already exists: <strong>{duplicate.name}</strong>
-            {duplicate.businessName ? ` (${duplicate.businessName})` : ""}. No new lead was created.
+            {t("form.duplicatePrefix")} <strong>{duplicate.name}</strong>
+            {duplicate.businessName ? ` (${duplicate.businessName})` : ""}. {t("form.duplicateSuffix")}
             <button
               className="btn btn-small"
               onClick={() => {
@@ -83,71 +85,71 @@ export default function LeadForm({ tenantId, actorName, onClose, onOpenLead }) {
                 onOpenLead(duplicate);
               }}
             >
-              Open existing lead
+              {t("form.openExisting")}
             </button>
           </div>
         )}
         {error && <div className="form-error">{error}</div>}
 
         <form className="lead-form" onSubmit={onSubmit}>
-          <label>Name *<input value={form.name} onChange={set("name")} required /></label>
-          <label>Business name<input value={form.businessName} onChange={set("businessName")} /></label>
-          <label>Phone<input value={form.phone} onChange={set("phone")} placeholder="+1 …" /></label>
-          <label>Email<input type="email" value={form.email} onChange={set("email")} /></label>
+          <label>{t("form.name")}<input value={form.name} onChange={set("name")} required /></label>
+          <label>{t("form.businessName")}<input value={form.businessName} onChange={set("businessName")} /></label>
+          <label>{t("form.phone")}<input value={form.phone} onChange={set("phone")} placeholder="+1 …" /></label>
+          <label>{t("form.email")}<input type="email" value={form.email} onChange={set("email")} /></label>
           <label>
-            Service
+            {t("form.service")}
             <select value={form.service} onChange={set("service")}>
-              <option value="">Select…</option>
+              <option value="">{t("selectPlaceholder")}</option>
               {SERVICES.map((s) => (
-                <option key={s.id} value={s.id}>{s.label}</option>
+                <option key={s.id} value={s.id}>{labelOr(t, `service.${s.id}`, s.label)}</option>
               ))}
             </select>
           </label>
           <label>
-            Area
+            {t("form.area")}
             <select value={form.area} onChange={set("area")}>
-              <option value="">Select…</option>
+              <option value="">{t("selectPlaceholder")}</option>
               {SERVICE_AREAS.map((a) => (
                 <option key={a} value={a}>{a}</option>
               ))}
             </select>
           </label>
           <label>
-            Timing
+            {t("form.timing")}
             <select value={form.timing} onChange={set("timing")}>
-              {TIMING_OPTIONS.map((t) => (
-                <option key={t.id} value={t.id}>{t.label}</option>
+              {TIMING_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>{labelOr(t, `timing.${opt.id}`, opt.label)}</option>
               ))}
             </select>
           </label>
           <label>
-            Decision-maker
+            {t("form.decisionMaker")}
             <select value={form.decisionMaker} onChange={set("decisionMaker")}>
-              <option value="">Unknown</option>
-              <option value="true">Yes</option>
-              <option value="access">Has access</option>
-              <option value="false">No</option>
+              <option value="">{t("form.unknown")}</option>
+              <option value="true">{t("yes")}</option>
+              <option value="access">{t("detail.hasAccess")}</option>
+              <option value="false">{t("no")}</option>
             </select>
           </label>
           <label>
-            Budget signal
+            {t("form.budgetSignal")}
             <select value={form.budgetSignal} onChange={set("budgetSignal")}>
-              <option value="unknown">Unknown</option>
-              <option value="yes">Yes</option>
-              <option value="range">Gave a range</option>
-              <option value="no">No</option>
+              <option value="unknown">{t("form.unknown")}</option>
+              <option value="yes">{t("form.budgetYes")}</option>
+              <option value="range">{t("form.budgetRange")}</option>
+              <option value="no">{t("form.budgetNo")}</option>
             </select>
           </label>
           <label>
-            Urgency
+            {t("form.urgency")}
             <select value={form.urgency} onChange={set("urgency")}>
-              <option value="normal">Normal</option>
-              <option value="soon">Soon</option>
-              <option value="urgent">Urgent</option>
+              <option value="normal">{t("form.urgencyNormal")}</option>
+              <option value="soon">{t("form.urgencySoon")}</option>
+              <option value="urgent">{t("form.urgencyUrgent")}</option>
             </select>
           </label>
           <label>
-            Score
+            {t("form.score")}
             <select value={form.score} onChange={set("score")}>
               {SCORES.map((s) => (
                 <option key={s} value={s}>{s}</option>
@@ -155,19 +157,19 @@ export default function LeadForm({ tenantId, actorName, onClose, onOpenLead }) {
             </select>
           </label>
           <label>
-            Owner
+            {t("form.owner")}
             <select value={form.owner} onChange={set("owner")}>
               {OWNERS.map((o) => (
-                <option key={o} value={o}>{o}</option>
+                <option key={o} value={o}>{o === "Unassigned" ? t("detail.unassigned") : o}</option>
               ))}
             </select>
           </label>
-          <label className="span2">Score reason *<input value={form.scoreReason} onChange={set("scoreReason")} placeholder="One line — why this score" /></label>
-          <label className="span2">Need summary<textarea rows={3} value={form.summary} onChange={set("summary")} /></label>
-          <label className="span2">Next step<input value={form.nextStep} onChange={set("nextStep")} placeholder="e.g. Call back tomorrow 10:00" /></label>
-          <label>How did they hear about us?<input value={form.sourceDetail} onChange={set("sourceDetail")} /></label>
+          <label className="span2">{t("form.scoreReason")}<input value={form.scoreReason} onChange={set("scoreReason")} placeholder={t("form.scoreReasonPlaceholder")} /></label>
+          <label className="span2">{t("form.needSummary")}<textarea rows={3} value={form.summary} onChange={set("summary")} /></label>
+          <label className="span2">{t("form.nextStep")}<input value={form.nextStep} onChange={set("nextStep")} placeholder={t("form.nextStepPlaceholder")} /></label>
+          <label>{t("form.sourceDetail")}<input value={form.sourceDetail} onChange={set("sourceDetail")} /></label>
           <label>
-            Language
+            {t("form.language")}
             <select value={form.language} onChange={set("language")}>
               <option value="EN">EN</option>
               <option value="TR">TR</option>
@@ -175,12 +177,12 @@ export default function LeadForm({ tenantId, actorName, onClose, onOpenLead }) {
           </label>
           <label className="checkbox span2">
             <input type="checkbox" checked={form.marketingConsent} onChange={set("marketingConsent")} />
-            Marketing consent given (CASL) — may receive occasional content/offers
+            {t("form.marketingConsentLabel")}
           </label>
           <div className="form-actions span2">
-            <button className="btn" type="button" onClick={onClose}>Cancel</button>
+            <button className="btn" type="button" onClick={onClose}>{t("cancel")}</button>
             <button className="btn btn-primary" type="submit" disabled={busy}>
-              {busy ? "Saving…" : "Save lead"}
+              {busy ? t("saving") : t("form.saveLead")}
             </button>
           </div>
         </form>

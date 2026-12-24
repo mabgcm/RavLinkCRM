@@ -2,24 +2,78 @@ import React, { useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { auth, db } from "./firebase-config";
-import { subscribeLeads, subscribeTenantStages } from "./lib/leads";
+import { subscribeLeads, subscribeTenantStages, subscribeTenantScoring, saveUserLanguage } from "./lib/leads";
 import { STAGES } from "./lib/constants";
+import { LangContext, LANGUAGES, LANGUAGE_IDS, DEFAULT_LANGUAGE, translate, LanguageSwitcher } from "./lib/i18n";
 import Login from "./components/Login";
 import PipelineBoard from "./components/PipelineBoard";
 import LeadList from "./components/LeadList";
 import LeadDetail from "./components/LeadDetail";
 import LeadForm from "./components/LeadForm";
 
+/**
+ * One-time first-login prompt: shown before the board when the user's
+ * users/{uid} doc has no `language` yet. Bilingual by design — the user
+ * has not chosen a language yet, so the question is asked in both.
+ * Picking one saves users/{uid}.language (the only field the rules let a
+ * user write on their own doc).
+ */
+function LanguagePrompt({ onPick }) {
+  const [busy, setBusy] = useState(false);
+  async function pick(id) {
+    setBusy(true);
+    try {
+      await onPick(id);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="confirm-overlay">
+      <div className="confirm-card lang-prompt">
+        <h3>{translate("en", "langPrompt")}</h3>
+        <p>{translate("tr", "langPrompt")}</p>
+        <div className="lang-prompt-actions">
+          {LANGUAGES.map((l) => (
+            <button
+              key={l.id}
+              className="btn btn-primary btn-block"
+              disabled={busy}
+              onClick={() => pick(l.id)}
+            >
+              {l.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [user, setUser] = useState(undefined); // undefined = still loading
   const [membership, setMembership] = useState(null);
   const [leads, setLeads] = useState([]);
   const [tenantStages, setTenantStages] = useState(null);
+  const [tenantScoring, setTenantScoring] = useState(null);
   const [view, setView] = useState("board");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [lang, setLangState] = useState(DEFAULT_LANGUAGE);
+  const [langPromptOpen, setLangPromptOpen] = useState(false);
+
+  const t = (key, vars) => translate(lang, key, vars);
+  const langCtx = useMemo(
+    () => ({ lang, t, setLang: (next) => changeLang(next) }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lang, user, membership]
+  );
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   useEffect(() => onAuthStateChanged(auth, (u) => setUser(u || null)), []);
 
@@ -31,16 +85,43 @@ export default function App() {
     let cancelled = false;
     getDoc(doc(db, "users", user.uid))
       .then((snap) => {
-        if (!cancelled) setMembership(snap.exists() ? snap.data() : null);
+        if (cancelled) return;
+        const data = snap.exists() ? snap.data() : null;
+        setMembership(data);
+        // The stored language wins; no stored language → ask once, now.
+        if (data && LANGUAGE_IDS.includes(data.language)) {
+          setLangState(data.language);
+          setLangPromptOpen(false);
+        } else if (data) {
+          setLangPromptOpen(true);
+        }
       })
       .catch((err) => {
         console.error(err);
-        if (!cancelled) setLoadError("Could not load your account membership.");
+        if (!cancelled) setLoadError("membership");
       });
     return () => {
       cancelled = true;
     };
   }, [user]);
+
+  /**
+   * Switch the UI language immediately; when a membership doc exists the
+   * choice is also saved to users/{uid}.language so it follows the user.
+   */
+  async function changeLang(next) {
+    if (!LANGUAGE_IDS.includes(next)) return;
+    setLangState(next);
+    if (user && membership) {
+      try {
+        await saveUserLanguage(user.uid, next);
+        setMembership((m) => (m ? { ...m, language: next } : m));
+        setLangPromptOpen(false);
+      } catch (err) {
+        console.error("could not save language", err);
+      }
+    }
+  }
 
   const tenantId = membership && membership.tenantId;
   const actorName = (membership && membership.displayName) || (user && user.email) || "user";
@@ -49,7 +130,7 @@ export default function App() {
     if (!tenantId) return;
     const unsub = subscribeLeads(tenantId, setLeads, (err) => {
       console.error(err);
-      setLoadError("Could not load leads. Check your connection and access.");
+      setLoadError("leads");
     });
     return unsub;
   }, [tenantId]);
@@ -62,8 +143,20 @@ export default function App() {
     return unsub;
   }, [tenantId]);
 
-  // Custom stages from the tenant doc win; otherwise the built-in defaults.
-  const stages = tenantStages && tenantStages.length ? tenantStages : STAGES;
+  useEffect(() => {
+    if (!tenantId) return;
+    const unsub = subscribeTenantScoring(tenantId, setTenantScoring, (err) =>
+      console.error("tenant scoring subscription failed", err)
+    );
+    return unsub;
+  }, [tenantId]);
+
+  // Custom stages from the tenant doc win (their labels are the tenant's
+  // own data, shown as-is); otherwise the built-in defaults, whose labels
+  // are panel chrome and follow the UI language.
+  const stages = tenantStages && tenantStages.length
+    ? tenantStages
+    : STAGES.map((s) => ({ ...s, label: t(`stage.${s.id}`) }));
 
   // Keep the open detail panel in sync with real-time updates.
   useEffect(() => {
@@ -85,90 +178,107 @@ export default function App() {
     });
   }, [leads, search]);
 
-  if (user === undefined) return <div className="center-note">Loading…</div>;
-  if (!user) return <Login />;
-  if (loadError) return <div className="center-note error">{loadError}</div>;
-  if (!membership)
-    return (
-      <div className="center-note">
-        <p>Your account is not linked to a business yet.</p>
-        <p className="muted">
-          An admin must create a <code>users/{user.uid}</code> document with a tenantId
-          (see README → Setup).
-        </p>
-        <button className="btn" onClick={() => signOut(auth)}>Sign out</button>
+  let content;
+  if (user === undefined) {
+    content = <div className="center-note">{t("loading")}</div>;
+  } else if (!user) {
+    content = <Login />;
+  } else if (loadError) {
+    content = (
+      <div className="center-note error">
+        {t(loadError === "leads" ? "leadsLoadError" : "membershipLoadError")}
       </div>
     );
-
-  return (
-    <div className="app">
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark">RL</span>
-          <span className="brand-name">Rav Link <span>CRM</span></span>
-        </div>
-        <nav className="side-nav">
-          <button className={view === "board" ? "active" : ""} onClick={() => setView("board")}>
-            <span className="nav-ico">▦</span> Pipeline
-            <span className="nav-count">{leads.length}</span>
-          </button>
-          <button className={view === "list" ? "active" : ""} onClick={() => setView("list")}>
-            <span className="nav-ico">☰</span> All leads
-            <span className="nav-count">{leads.length}</span>
-          </button>
-        </nav>
-        <div className="sidebar-foot">
-          <div className="user-chip" title={user.email || ""}>{actorName}</div>
-          <button className="btn btn-ghost btn-small" onClick={() => signOut(auth)}>Sign out</button>
-        </div>
-      </aside>
-
-      <div className="content">
-        <header className="page-head">
-          <div className="page-title">
-            <h1>{view === "board" ? "Pipeline" : "All leads"}</h1>
-            <p className="muted">
-              {filtered.length} of {leads.length} leads
-              {search.trim() ? " — filtered by your search" : ""}
-            </p>
-          </div>
-          <div className="page-actions">
-            <input
-              className="search"
-              placeholder="Search name, business or phone…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <button className="btn btn-primary" onClick={() => setShowForm(true)}>+ Add lead</button>
-          </div>
-        </header>
-
-        <main className="main">
-          {view === "board" ? (
-            <PipelineBoard leads={filtered} tenantId={tenantId} actorName={actorName} onOpen={setSelected} stages={stages} />
-          ) : (
-            <LeadList leads={filtered} onOpen={setSelected} stages={stages} />
-          )}
-        </main>
+  } else if (!membership) {
+    content = (
+      <div className="center-note">
+        <p>{t("notLinkedTitle")}</p>
+        <p className="muted">{t("notLinkedHelp", { uid: user.uid })}</p>
+        <button className="btn" onClick={() => signOut(auth)}>{t("signOut")}</button>
       </div>
+    );
+  } else {
+    content = (
+      <div className="app">
+        <aside className="sidebar">
+          <div className="brand">
+            <span className="brand-mark">RL</span>
+            <span className="brand-name">Rav Link <span>CRM</span></span>
+          </div>
+          <nav className="side-nav">
+            <button className={view === "board" ? "active" : ""} onClick={() => setView("board")}>
+              <span className="nav-ico">▦</span> {t("nav.pipeline")}
+              <span className="nav-count">{leads.length}</span>
+            </button>
+            <button className={view === "list" ? "active" : ""} onClick={() => setView("list")}>
+              <span className="nav-ico">☰</span> {t("nav.allLeads")}
+              <span className="nav-count">{leads.length}</span>
+            </button>
+          </nav>
+          <div className="sidebar-foot">
+            <div className="user-chip" title={user.email || ""}>{actorName}</div>
+            <LanguageSwitcher />
+            <button className="btn btn-ghost btn-small" onClick={() => signOut(auth)}>{t("signOut")}</button>
+          </div>
+        </aside>
 
-      {selected && (
-        <LeadDetail
-          lead={selected}
-          tenantId={tenantId}
-          actorName={actorName}
-          onClose={() => setSelected(null)}
-          stages={stages}
-        />
-      )}
-      {showForm && (
-        <LeadForm
-          tenantId={tenantId}
-          actorName={actorName}
-          onClose={() => setShowForm(false)}
-          onOpenLead={setSelected}
-        />
-      )}
-    </div>
-  );
+        <div className="content">
+          <header className="page-head">
+            <div className="page-title">
+              <h1>{view === "board" ? t("nav.pipeline") : t("nav.allLeads")}</h1>
+              <p className="muted">
+                {t("leadsCount", { filtered: filtered.length, total: leads.length })}
+                {search.trim() ? t("leadsFilteredSuffix") : ""}
+              </p>
+            </div>
+            <div className="page-actions">
+              <input
+                className="search"
+                placeholder={t("searchPlaceholder")}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <button className="btn btn-primary" onClick={() => setShowForm(true)}>{t("addLead")}</button>
+            </div>
+          </header>
+
+          <main className="main">
+            {view === "board" ? (
+              <PipelineBoard
+                leads={filtered}
+                tenantId={tenantId}
+                actorName={actorName}
+                onOpen={setSelected}
+                stages={stages}
+                scoring={tenantScoring}
+              />
+            ) : (
+              <LeadList leads={filtered} onOpen={setSelected} stages={stages} />
+            )}
+          </main>
+        </div>
+
+        {selected && (
+          <LeadDetail
+            lead={selected}
+            tenantId={tenantId}
+            actorName={actorName}
+            onClose={() => setSelected(null)}
+            stages={stages}
+          />
+        )}
+        {showForm && (
+          <LeadForm
+            tenantId={tenantId}
+            actorName={actorName}
+            onClose={() => setShowForm(false)}
+            onOpenLead={setSelected}
+          />
+        )}
+        {langPromptOpen && <LanguagePrompt onPick={changeLang} />}
+      </div>
+    );
+  }
+
+  return <LangContext.Provider value={langCtx}>{content}</LangContext.Provider>;
 }

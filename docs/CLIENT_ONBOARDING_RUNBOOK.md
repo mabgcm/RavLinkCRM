@@ -190,17 +190,32 @@ its own HMAC secret (step 2).
   before any redeploy, preserve the current value from the shell copy, or
   the voice endpoint silently falls back to header auth and real
   ElevenLabs calls start failing with 401.
-- Current Cloud Shell working copy (2026-12-23, updated late evening):
-  `~/ravlink-crm-v6`, deployed for the source-content release (every
-  lead's origin material — WhatsApp thread, form answers, email — is
-  stored on its activity and rendered in the panel; cross-channel dedup
-  verified live). `ELEVENLABS_API_KEY` (key name "Rav Link CRM",
+- Current Cloud Shell working copy (2026-12-24):
+  `~/ravlink-crm-v7`, deployed for the siteIntake CORS fix (see the
+  preflight pitfall above; verified with a real browser submission
+  landing in the panel the same morning). The previous copy
+  `~/ravlink-crm-v6` carried the source-content release (every lead's
+  origin material — WhatsApp thread, form answers, email — stored on
+  its activity and rendered in the panel; cross-channel dedup verified
+  live). `ELEVENLABS_API_KEY` (key name "Rav Link CRM",
   ElevenAgents Read, created 2026-12-23 under the bugucam ElevenLabs
   account) exists ONLY in the shell copies' `functions/.env` — preserve
   the whole env before any redeploy. Env backups in the same Cloud
-  Shell home: `~/preserved-v6.env` (current), `~/preserved-v5.env`,
-  `~/preserved.env`.
+  Shell home: `~/preserved-v7.env` (current), `~/preserved-v6.env`,
+  `~/preserved-v5.env`, `~/preserved.env`.
 - ElevenLabs conversation-page URLs are DEAD (their
   /app/conversational-ai/conversations/<id> links land on a "Page not
   found" page — verified 2026-12-23). The CRM stores no transcript URL
   and renders transcripts natively; do not reintroduce ElevenLabs links.
+- **Panel translation needs the Cloud Translation API enabled**
+  (2026-12-24): the `translateContent` function (transcript / WhatsApp
+  thread translation into the user's CRM language) calls
+  `translate.googleapis.com` with the functions service account — there
+  is no API key in `functions/.env`. A deploy that adds this function
+  must also: (1) enable the Cloud Translation API in the `ravlink-crm`
+  project, and (2) make sure the functions service account is allowed to
+  use it (e.g. `roles/cloudtranslate.user`, or the project's default
+  Editor grant). The deploy steps handle both; if the panel's translate
+  button returns a 502, check API enablement and the service-account
+  grant FIRST, before debugging code. The project id comes from the
+  runtime (`GCLOUD_PROJECT`) — nothing to configure in the env file.

@@ -214,3 +214,119 @@ test("mergeLeads: richest survives, gaps filled, opt-out wins", () => {
   assert.equal(merged.marketingConsent, false); // forced off by opt-out
   assert.equal(merged.createdAt, "2026-12-01T10:00:00.000Z"); // earliest kept
 });
+
+// ------------------------------------------------- owner-configurable scoring
+const FULL_PROFILE = {
+  name: "Jane Owner",
+  businessName: "Jane's Dental",
+  phoneKey: "+14165550134",
+  emailKey: "jane@example.ca",
+  area: "Toronto",
+  service: "website-design",
+  timing: "1-3-months",
+  decisionMaker: true,
+};
+
+test("scoreLead: defaults reproduce the fixed rules exactly", () => {
+  const withDefaults = {
+    ...CONFIG,
+    scoring: {
+      aMaxMonths: 3,
+      aRequiresDecisionMaker: true,
+      aRequiresCompleteContact: true,
+      outOfArea: "c",
+      serviceNotOffered: "c",
+    },
+  };
+  const cases = [
+    FULL_PROFILE,
+    { ...FULL_PROFILE, timing: "3-6-months" },
+    { ...FULL_PROFILE, decisionMaker: false },
+    { ...FULL_PROFILE, area: "Vancouver" },
+    { ...FULL_PROFILE, service: "plumbing" },
+    { ...FULL_PROFILE, emailKey: "", businessName: "" },
+  ];
+  for (const input of cases) {
+    assert.deepEqual(scoreLead(input, withDefaults), scoreLead(input, CONFIG));
+  }
+});
+
+test("scoreLead: aMaxMonths=6 admits a 4.5-month timing as A", () => {
+  const input = { ...FULL_PROFILE, timing: "3-6-months" }; // 4.5 months
+  assert.equal(scoreLead(input, CONFIG).score, "B"); // default bar: beyond 3
+  const r = scoreLead(input, { ...CONFIG, scoring: { aMaxMonths: 6 } });
+  assert.equal(r.score, "A");
+  assert.equal(r.gate, "crm");
+  assert.match(r.reason, /starts within 6 months/);
+});
+
+test("scoreLead: timing gap reason reflects the configured aMaxMonths", () => {
+  const r = scoreLead(
+    { ...FULL_PROFILE, timing: "6-plus-months" },
+    { ...CONFIG, scoring: { aMaxMonths: 6 } }
+  );
+  assert.equal(r.score, "B");
+  assert.match(r.reason, /timing beyond 6 months/);
+});
+
+test("scoreLead: outOfArea 'b' keeps the lead as B instead of C", () => {
+  const input = { ...FULL_PROFILE, area: "Vancouver" };
+  assert.equal(scoreLead(input, CONFIG).score, "C");
+  const r = scoreLead(input, { ...CONFIG, scoring: { outOfArea: "b" } });
+  assert.equal(r.score, "B");
+  assert.equal(r.gate, "crm");
+  assert.match(r.reason, /out of service area/);
+});
+
+test("scoreLead: serviceNotOffered 'b' keeps the lead as B instead of C", () => {
+  const input = { ...FULL_PROFILE, service: "plumbing" };
+  assert.equal(scoreLead(input, CONFIG).score, "C");
+  const r = scoreLead(input, { ...CONFIG, scoring: { serviceNotOffered: "b" } });
+  assert.equal(r.score, "B");
+  assert.equal(r.gate, "crm");
+  assert.match(r.reason, /service not offered/);
+});
+
+test("scoreLead: aRequiresDecisionMaker=false admits a non-decision-maker as A", () => {
+  const input = { ...FULL_PROFILE, decisionMaker: false };
+  assert.equal(scoreLead(input, CONFIG).score, "B");
+  const r = scoreLead(input, { ...CONFIG, scoring: { aRequiresDecisionMaker: false } });
+  assert.equal(r.score, "A");
+});
+
+test("scoreLead: aRequiresCompleteContact=false admits incomplete contact as A", () => {
+  const input = { ...FULL_PROFILE, emailKey: "", businessName: "" };
+  assert.equal(scoreLead(input, CONFIG).score, "B");
+  const r = scoreLead(input, { ...CONFIG, scoring: { aRequiresCompleteContact: false } });
+  assert.equal(r.score, "A");
+});
+
+test("scoreLead: hard C gates stay C under every configuration", () => {
+  const permissive = {
+    ...CONFIG,
+    scoring: {
+      aMaxMonths: 24,
+      aRequiresDecisionMaker: false,
+      aRequiresCompleteContact: false,
+      outOfArea: "b",
+      serviceNotOffered: "b",
+    },
+  };
+  assert.equal(scoreLead({ ...FULL_PROFILE, flags: { spam: true } }, permissive).score, "C");
+  assert.equal(scoreLead({ ...FULL_PROFILE, flags: { jobSeeker: true } }, permissive).score, "C");
+  assert.equal(scoreLead({ ...FULL_PROFILE, flags: { student: true } }, permissive).score, "C");
+  assert.equal(scoreLead({ ...FULL_PROFILE, flags: { vendorPitch: true } }, permissive).score, "C");
+  assert.equal(
+    scoreLead({ ...FULL_PROFILE, phoneKey: null, emailKey: null }, permissive).score,
+    "C"
+  );
+});
+
+test("scoreLead: malformed scoring values fall back to defaults", () => {
+  const junk = {
+    ...CONFIG,
+    scoring: { aMaxMonths: "six", outOfArea: "x", aRequiresDecisionMaker: "yes" },
+  };
+  assert.deepEqual(scoreLead(FULL_PROFILE, junk), scoreLead(FULL_PROFILE, CONFIG));
+  assert.equal(scoreLead({ ...FULL_PROFILE, area: "Vancouver" }, junk).score, "C");
+});

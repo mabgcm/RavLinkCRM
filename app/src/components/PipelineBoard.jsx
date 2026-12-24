@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
-import { STAGES, makeStageId, serviceLabel, sourceLabel, stageColor } from "../lib/constants";
-import { leadAge, moveStage, saveTenantStages, reassignStageLeads } from "../lib/leads";
+import { STAGES, DEFAULT_SCORING, makeStageId, serviceLabel, sourceLabel, stageColor } from "../lib/constants";
+import { leadAge, moveStage, saveTenantStages, saveTenantScoring, reassignStageLeads } from "../lib/leads";
+import { useLang, labelOr } from "../lib/i18n";
 import Avatar from "./Avatar";
 
 function ScoreBadge({ score }) {
@@ -11,6 +12,7 @@ function ScoreBadge({ score }) {
 let lastDragEndAt = 0;
 
 export function LeadCard({ lead, tenantId, actorName, onOpen, stages, dragging, onDragBegin, onDragFinish }) {
+  const { t, lang } = useLang();
   const grabBlocked = useRef(false);
 
   function handleDragStart(e) {
@@ -41,18 +43,18 @@ export function LeadCard({ lead, tenantId, actorName, onOpen, stages, dragging, 
     >
       <div className="lead-card-top">
         <Avatar name={lead.name} businessName={lead.businessName} size={32} />
-        <strong className="lead-card-name">{lead.name || "Unnamed"}</strong>
+        <strong className="lead-card-name">{lead.name || t("card.unnamed")}</strong>
         <ScoreBadge score={lead.score} />
       </div>
       {lead.businessName && <div className="lead-card-biz">{lead.businessName}</div>}
       <div className="lead-card-meta">
-        {serviceLabel(lead.service)} · {lead.area || "—"}
+        {labelOr(t, `service.${lead.service}`, serviceLabel(lead.service))} · {lead.area || "—"}
       </div>
-      {lead.nextStep && <div className="lead-card-next">→ Next: {lead.nextStep}</div>}
+      {lead.nextStep && <div className="lead-card-next">→ {t("card.next")} {lead.nextStep}</div>}
       <div className="lead-card-foot">
-        <span className="source-chip">{sourceLabel(lead.source)}</span>
-        <span className="lead-card-age">{leadAge(lead.createdAt)}</span>
-        {lead.optOut && <span className="optout-tag">OPTED OUT</span>}
+        <span className="source-chip">{labelOr(t, `source.${lead.source}`, sourceLabel(lead.source))}</span>
+        <span className="lead-card-age">{leadAge(lead.createdAt, lang)}</span>
+        {lead.optOut && <span className="optout-tag">{t("card.optedOut")}</span>}
       </div>
       <div
         className="lead-card-actions"
@@ -63,7 +65,7 @@ export function LeadCard({ lead, tenantId, actorName, onOpen, stages, dragging, 
         }}
       >
         <select
-          aria-label="Move stage"
+          aria-label={t("card.moveStageAria")}
           value={lead.stage}
           onChange={(e) => moveStage(tenantId, lead, e.target.value, actorName)}
         >
@@ -72,7 +74,7 @@ export function LeadCard({ lead, tenantId, actorName, onOpen, stages, dragging, 
           )}
           {stages.map((s) => (
             <option key={s.id} value={s.id}>
-              Move to: {s.label}
+              {t("card.moveTo", { label: s.label })}
             </option>
           ))}
         </select>
@@ -89,6 +91,7 @@ export function LeadCard({ lead, tenantId, actorName, onOpen, stages, dragging, 
  * immediately (rules allow members to update only that field).
  */
 function StageManager({ tenantId, stages, leads, onClose }) {
+  const { t } = useLang();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [drafts, setDrafts] = useState({}); // stageId -> edited label
@@ -107,7 +110,7 @@ function StageManager({ tenantId, stages, leads, onClose }) {
       if (after) after();
     } catch (err) {
       console.error("stage save failed", err);
-      setError("Could not save. Please try again.");
+      setError(t("sm.saveFailed"));
     } finally {
       setBusy(false);
     }
@@ -135,11 +138,11 @@ function StageManager({ tenantId, stages, leads, onClose }) {
     e.preventDefault();
     const label = newName.trim();
     if (!label) {
-      setError("Enter a stage name.");
+      setError(t("sm.enterStageName"));
       return;
     }
     if (stages.some((s) => s.label.toLowerCase() === label.toLowerCase())) {
-      setError("A stage with that name already exists.");
+      setError(t("sm.stageNameExists"));
       return;
     }
     const stage = { id: makeStageId(label, stages), label };
@@ -173,7 +176,7 @@ function StageManager({ tenantId, stages, leads, onClose }) {
       setDeleteTarget(null);
     } catch (err) {
       console.error("stage delete failed", err);
-      setError("Could not delete the stage. Please try again.");
+      setError(t("sm.deleteFailed"));
     } finally {
       setBusy(false);
     }
@@ -184,8 +187,8 @@ function StageManager({ tenantId, stages, leads, onClose }) {
       <div className="confirm-card stage-manager" onClick={(e) => e.stopPropagation()}>
         {!deleteTarget ? (
           <>
-            <h3>Pipeline stages</h3>
-            <p>Rename, reorder, add or delete columns. Changes apply to your whole team right away.</p>
+            <h3>{t("sm.title")}</h3>
+            <p>{t("sm.intro")}</p>
             <div className="stage-list">
               {stages.map((stage, i) => (
                 <div className="stage-row" key={stage.id}>
@@ -196,51 +199,48 @@ function StageManager({ tenantId, stages, leads, onClose }) {
                     onKeyDown={(e) => {
                       if (e.key === "Enter") e.currentTarget.blur();
                     }}
-                    aria-label="Stage name"
+                    aria-label={t("sm.stageNameAria")}
                   />
                   <span className="stage-count">{countOf(stage.id)}</span>
-                  <button className="btn btn-small" onClick={() => reorder(i, -1)} disabled={busy || i === 0} aria-label="Move up">↑</button>
-                  <button className="btn btn-small" onClick={() => reorder(i, 1)} disabled={busy || i === stages.length - 1} aria-label="Move down">↓</button>
+                  <button className="btn btn-small" onClick={() => reorder(i, -1)} disabled={busy || i === 0} aria-label={t("sm.moveUp")}>↑</button>
+                  <button className="btn btn-small" onClick={() => reorder(i, 1)} disabled={busy || i === stages.length - 1} aria-label={t("sm.moveDown")}>↓</button>
                   <button
                     className="btn btn-danger btn-small"
                     onClick={() => askDelete(stage)}
                     disabled={busy || stages.length <= 1}
-                    title={stages.length <= 1 ? "The last stage cannot be deleted" : "Delete stage"}
+                    title={stages.length <= 1 ? t("sm.lastStageTitle") : t("sm.delete")}
                   >
-                    Delete
+                    {t("sm.delete")}
                   </button>
                 </div>
               ))}
             </div>
             <form onSubmit={submitAdd} className="stage-add-form">
               <input
-                placeholder="New stage name — e.g. Follow-up"
+                placeholder={t("sm.newStagePlaceholder")}
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
               />
-              <select value={newPos} onChange={(e) => setNewPos(e.target.value)} aria-label="Position">
-                <option value="end">At the end</option>
+              <select value={newPos} onChange={(e) => setNewPos(e.target.value)} aria-label={t("sm.positionAria")}>
+                <option value="end">{t("sm.atEnd")}</option>
                 {stages.map((s) => (
-                  <option key={s.id} value={s.id}>Before: {s.label}</option>
+                  <option key={s.id} value={s.id}>{t("sm.before", { label: s.label })}</option>
                 ))}
               </select>
-              <button type="submit" className="btn btn-primary" disabled={busy}>Add stage</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>{t("sm.addStage")}</button>
             </form>
             {error && <p className="confirm-error">{error}</p>}
             <div className="confirm-actions">
-              <button className="btn" onClick={onClose} disabled={busy}>Done</button>
+              <button className="btn" onClick={onClose} disabled={busy}>{t("sm.done")}</button>
             </div>
           </>
         ) : (
           <>
-            <h3>Delete “{deleteTarget.label}”?</h3>
+            <h3>{t("sm.deleteTitle", { label: deleteTarget.label })}</h3>
             {countOf(deleteTarget.id) > 0 ? (
               <>
-                <p>
-                  This stage has <strong>{countOf(deleteTarget.id)} lead(s)</strong>. They are not
-                  deleted — they move to the stage you pick:
-                </p>
-                <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label="Move leads to">
+                <p>{t("sm.deleteHasLeads", { count: countOf(deleteTarget.id) })}</p>
+                <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label={t("sm.moveLeadsAria")}>
                   {stages
                     .filter((s) => s.id !== deleteTarget.id)
                     .map((s) => (
@@ -249,19 +249,16 @@ function StageManager({ tenantId, stages, leads, onClose }) {
                 </select>
               </>
             ) : (
-              <p>This stage is empty. Deleting it only removes the column.</p>
+              <p>{t("sm.deleteEmpty")}</p>
             )}
             {deleteTarget.id === "new" && (
-              <p className="confirm-error">
-                Heads-up: new leads arrive into “New”. Without that column they will land in an
-                “Unknown stage” column until you add “New” back.
-              </p>
+              <p className="confirm-error">{t("sm.newStageWarning")}</p>
             )}
             {error && <p className="confirm-error">{error}</p>}
             <div className="confirm-actions">
-              <button className="btn" onClick={() => setDeleteTarget(null)} disabled={busy}>Cancel</button>
+              <button className="btn" onClick={() => setDeleteTarget(null)} disabled={busy}>{t("cancel")}</button>
               <button className="btn btn-danger-solid" onClick={confirmDelete} disabled={busy}>
-                {busy ? "Deleting…" : "Delete stage"}
+                {busy ? t("sm.deleting") : t("sm.deleteStageConfirm")}
               </button>
             </div>
           </>
@@ -271,7 +268,100 @@ function StageManager({ tenantId, stages, leads, onClose }) {
   );
 }
 
-export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stages = STAGES }) {
+/**
+ * Lead scoring settings — the boss sets the quality bar (owner request
+ * 2026-12-24). Edits the tenant doc's `scoring` object, which the intake
+ * gate reads on every new contact (functions/lib/scoring.js). The hard
+ * filters (spam / job seekers / vendors / no contact info) are not
+ * editable — they always reject.
+ */
+function ScoringSettings({ tenantId, scoring, onClose }) {
+  const { t } = useLang();
+  const initial = { ...DEFAULT_SCORING, ...(scoring || {}) };
+  const [months, setMonths] = useState(String(initial.aMaxMonths));
+  const [requireDM, setRequireDM] = useState(Boolean(initial.aRequiresDecisionMaker));
+  const [requireContact, setRequireContact] = useState(Boolean(initial.aRequiresCompleteContact));
+  const [outOfArea, setOutOfArea] = useState(initial.outOfArea === "b" ? "b" : "c");
+  const [notOffered, setNotOffered] = useState(initial.serviceNotOffered === "b" ? "b" : "c");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function onSave(e) {
+    e.preventDefault();
+    const parsed = parseInt(months, 10);
+    const aMaxMonths = Number.isFinite(parsed) ? Math.min(24, Math.max(1, parsed)) : DEFAULT_SCORING.aMaxMonths;
+    setBusy(true);
+    setError("");
+    try {
+      await saveTenantScoring(tenantId, {
+        aMaxMonths,
+        aRequiresDecisionMaker: requireDM,
+        aRequiresCompleteContact: requireContact,
+        outOfArea,
+        serviceNotOffered: notOffered,
+      });
+      onClose();
+    } catch (err) {
+      console.error("scoring save failed", err);
+      setError(t("scoring.saveFailed"));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="confirm-overlay" onClick={() => !busy && onClose()}>
+      <div className="confirm-card scoring-settings" onClick={(e) => e.stopPropagation()}>
+        <h3>{t("scoring.title")}</h3>
+        <p>{t("scoring.intro")}</p>
+        <form onSubmit={onSave} className="scoring-form">
+          <label>
+            {t("scoring.aMaxMonths")}
+            <input
+              type="number"
+              min="1"
+              max="24"
+              step="1"
+              value={months}
+              onChange={(e) => setMonths(e.target.value)}
+            />
+          </label>
+          <label className="checkbox">
+            <input type="checkbox" checked={requireDM} onChange={(e) => setRequireDM(e.target.checked)} />
+            {t("scoring.requireDM")}
+          </label>
+          <label className="checkbox">
+            <input type="checkbox" checked={requireContact} onChange={(e) => setRequireContact(e.target.checked)} />
+            {t("scoring.requireContact")}
+          </label>
+          <label>
+            {t("scoring.outOfArea")}
+            <select value={outOfArea} onChange={(e) => setOutOfArea(e.target.value)}>
+              <option value="c">{t("scoring.reject")}</option>
+              <option value="b">{t("scoring.keepB")}</option>
+            </select>
+          </label>
+          <label>
+            {t("scoring.serviceNotOffered")}
+            <select value={notOffered} onChange={(e) => setNotOffered(e.target.value)}>
+              <option value="c">{t("scoring.reject")}</option>
+              <option value="b">{t("scoring.keepB")}</option>
+            </select>
+          </label>
+          {error && <p className="confirm-error">{error}</p>}
+          <div className="confirm-actions">
+            <button type="button" className="btn" onClick={onClose} disabled={busy}>{t("cancel")}</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? t("saving") : t("save")}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stages = STAGES, scoring = null }) {
+  const { t } = useLang();
   // Mobile only (CSS-gated): a stage switcher shows one column at a time.
   // Defaults to the first stage that has leads; desktop ignores this state.
   const firstWithLeads = stages.find((s) => leads.some((l) => l.stage === s.id));
@@ -295,6 +385,7 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
   }
 
   const [showManager, setShowManager] = useState(false);
+  const [showScoring, setShowScoring] = useState(false);
 
   // Leads whose stage is not in the tenant's list (e.g. the stage was
   // removed elsewhere) still get a column — a lead must never disappear.
@@ -343,7 +434,7 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
               }}
             />
           ))}
-          {inStage.length === 0 && <div className="board-empty">No leads</div>}
+          {inStage.length === 0 && <div className="board-empty">{t("board.noLeads")}</div>}
         </div>
       </section>
     );
@@ -351,7 +442,7 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
 
   return (
     <div className="board-wrap">
-      <div className="board-switcher" role="tablist" aria-label="Pipeline stage">
+      <div className="board-switcher" role="tablist" aria-label={t("board.pipelineAria")}>
         {stages.map((stage) => {
           const count = leads.filter((l) => l.stage === stage.id).length;
           return (
@@ -367,16 +458,22 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
             </button>
           );
         })}
-        <button className="board-chip board-chip-add" onClick={() => setShowManager(true)} aria-label="Manage stages">
+        <button className="board-chip board-chip-add" onClick={() => setShowManager(true)} aria-label={t("board.manageStagesAria")}>
           ⚙
+        </button>
+        <button className="board-chip" onClick={() => setShowScoring(true)}>
+          {t("scoring.title")}
         </button>
       </div>
       <div className="board">
         {stages.map((stage) => renderColumn(stage, stage.label, false))}
-        {orphanStages.map((id) => renderColumn({ id }, `Unknown stage (${id})`, true))}
+        {orphanStages.map((id) => renderColumn({ id }, t("board.unknownStage", { id }), true))}
         <section className="board-col board-add-col">
           <button className="board-add-btn" onClick={() => setShowManager(true)}>
-            ⚙ Stages
+            ⚙ {t("board.stagesButton")}
+          </button>
+          <button className="board-add-btn" onClick={() => setShowScoring(true)}>
+            ⚙ {t("scoring.title")}
           </button>
         </section>
       </div>
@@ -387,6 +484,13 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
           stages={stages}
           leads={leads}
           onClose={() => setShowManager(false)}
+        />
+      )}
+      {showScoring && (
+        <ScoringSettings
+          tenantId={tenantId}
+          scoring={scoring}
+          onClose={() => setShowScoring(false)}
         />
       )}
     </div>

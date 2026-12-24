@@ -4,9 +4,10 @@ import {
   serviceLabel, sourceLabel, timingLabel, stageColor,
 } from "../lib/constants";
 import {
-  subscribeActivities, subscribeCalls, fetchTranscript,
+  subscribeActivities, subscribeCalls, fetchTranscript, fetchTranslations,
   addNote, markOptOut, moveStage, updateLead, deleteLead, fmtDateTime,
 } from "../lib/leads";
+import { useLang, labelOr, LANGUAGES } from "../lib/i18n";
 import Avatar from "./Avatar";
 
 function Row({ label, children }) {
@@ -24,10 +25,11 @@ function Row({ label, children }) {
  * moves the lead to that stage.
  */
 function StageTracker({ stages, currentId, onMove }) {
+  const { t } = useLang();
   const idx = stages.findIndex((s) => s.id === currentId);
   if (idx < 0) return null;
   return (
-    <div className="stage-tracker" role="tablist" aria-label="Pipeline stage">
+    <div className="stage-tracker" role="tablist" aria-label={t("detail.trackerAria")}>
       {stages.map((s, i) => {
         const state = i < idx ? "done" : i === idx ? "current" : "todo";
         return (
@@ -38,7 +40,7 @@ function StageTracker({ stages, currentId, onMove }) {
             className={`stage-step stage-step-${state}`}
             style={state === "current" ? { background: stageColor(s.id, stages), borderColor: stageColor(s.id, stages) } : undefined}
             onClick={() => state !== "current" && onMove(s.id)}
-            title={state === "current" ? s.label : `Move to ${s.label}`}
+            title={state === "current" ? s.label : t("detail.moveToTitle", { label: s.label })}
           >
             {s.label}
           </button>
@@ -55,16 +57,15 @@ function fmtSecs(secs) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-/** Chat-style rendering of transcript turns: agent left, caller right. */
-function TranscriptThread({ turns }) {
-  if (!turns.length) return <div className="transcript-note">No transcript turns were captured for this call.</div>;
+/** Chat-style rendering of turns: agent left, other side right. */
+function Thread({ turns, agentLabel, userLabel, showSecs }) {
   return (
     <div className="transcript-thread">
       {turns.map((t, i) => (
         <div key={i} className={`tt-row ${t.role === "agent" ? "agent" : "user"}`}>
           <div className="tt-meta">
-            {t.role === "agent" ? "Agent" : "Caller"}
-            {fmtSecs(t.secs) ? ` · ${fmtSecs(t.secs)}` : ""}
+            {t.role === "agent" ? agentLabel : userLabel}
+            {showSecs && fmtSecs(t.secs) ? ` · ${fmtSecs(t.secs)}` : ""}
           </div>
           <div className="tt-bubble">{t.text}</div>
         </div>
@@ -74,11 +75,74 @@ function TranscriptThread({ turns }) {
 }
 
 /**
+ * A conversation thread (call transcript or WhatsApp source) with a
+ * "Translate to <CRM language>" toggle. Translation goes through the
+ * translateContent function and is cached in component state only —
+ * the stored turns are never modified; "Show original" switches back.
+ */
+function TranslatableThread({ tenantId, turns, agentLabel, userLabel, showSecs, emptyNote }) {
+  const { t, lang } = useLang();
+  const [translated, setTranslated] = useState(null); // string[] aligned with turns
+  const [showing, setShowing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+
+  if (!turns || !turns.length) return <div className="transcript-note">{emptyNote}</div>;
+
+  const langName = (LANGUAGES.find((l) => l.id === lang) || {}).label || lang;
+
+  async function onTranslate() {
+    setBusy(true);
+    setError(false);
+    try {
+      const { status, body } = await fetchTranslations(
+        tenantId,
+        turns.map((x) => x.text),
+        lang
+      );
+      if (status === 200 && body && Array.isArray(body.translations)) {
+        setTranslated(body.translations);
+        setShowing(true);
+      } else {
+        setError(true);
+      }
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const displayTurns = showing && translated
+    ? turns.map((x, i) => ({ ...x, text: translated[i] != null ? translated[i] : x.text }))
+    : turns;
+
+  return (
+    <div>
+      <div className="translate-bar">
+        {!translated ? (
+          <button type="button" className="btn btn-small" onClick={onTranslate} disabled={busy}>
+            {busy ? t("tx.translating") : t("tx.to", { lang: langName })}
+          </button>
+        ) : (
+          <button type="button" className="btn btn-small" onClick={() => setShowing(!showing)}>
+            {showing ? t("tx.showOriginal") : t("tx.showTranslation")}
+          </button>
+        )}
+        {error && <span className="transcript-note">{t("tx.error")}</span>}
+      </div>
+      <Thread turns={displayTurns} agentLabel={agentLabel} userLabel={userLabel} showSecs={showSecs} />
+    </div>
+  );
+}
+
+/**
  * "View transcript" toggle for one call in the timeline. Renders the turns
  * stored on the call record when present; otherwise fetches them through
- * the getTranscript function (501 → friendly note + ElevenLabs link).
+ * the getTranscript function (501 → friendly note).
  */
-function CallTranscript({ tenantId, conversationId, storedTurns, transcriptUrl }) {
+function CallTranscript({ tenantId, conversationId, storedTurns }) {
+  const { t } = useLang();
   const [open, setOpen] = useState(false);
   const [state, setState] = useState({ status: "idle", turns: null });
 
@@ -101,23 +165,31 @@ function CallTranscript({ tenantId, conversationId, storedTurns, transcriptUrl }
     }
   }
 
+  const turns = storedTurns || (state.status === "ready" ? state.turns : null);
+
   return (
     <div className="transcript">
       <button type="button" className="btn btn-small" onClick={toggle}>
-        {open ? "Hide transcript" : "View transcript"}
+        {open ? t("tr.hide") : t("tr.view")}
       </button>
-      {open && storedTurns && <TranscriptThread turns={storedTurns} />}
-      {open && !storedTurns && state.status === "loading" && (
-        <div className="transcript-note">Loading transcript…</div>
+      {open && turns && (
+        <TranslatableThread
+          tenantId={tenantId}
+          turns={turns}
+          agentLabel={t("tr.agent")}
+          userLabel={t("tr.caller")}
+          showSecs
+          emptyNote={t("tr.noTurns")}
+        />
       )}
-      {open && !storedTurns && state.status === "ready" && (
-        <TranscriptThread turns={state.turns || []} />
+      {open && !turns && state.status === "loading" && (
+        <div className="transcript-note">{t("tr.loading")}</div>
       )}
-      {open && !storedTurns && state.status === "not-configured" && (
-        <div className="transcript-note">Transcript fetch is not configured yet.</div>
+      {open && !turns && state.status === "not-configured" && (
+        <div className="transcript-note">{t("tr.notConfigured")}</div>
       )}
-      {open && !storedTurns && state.status === "error" && (
-        <div className="transcript-note">Could not load the transcript.</div>
+      {open && !turns && state.status === "error" && (
+        <div className="transcript-note">{t("tr.error")}</div>
       )}
     </div>
   );
@@ -128,26 +200,27 @@ function CallTranscript({ tenantId, conversationId, storedTurns, transcriptUrl }
  * from, stored on the activity at intake — the WhatsApp conversation,
  * the website form's answers, or the email itself.
  */
-function SourceContent({ content }) {
+function SourceContent({ tenantId, content }) {
+  const { t } = useLang();
   const [open, setOpen] = useState(false);
   if (!content || !content.type) return null;
   return (
     <div className="transcript">
       <button type="button" className="btn btn-small" onClick={() => setOpen(!open)}>
-        {open ? "Hide source" : "View source"}
+        {open ? t("src.hide") : t("src.view")}
       </button>
       {open && content.type === "whatsapp" && (
-        <div className="transcript-thread">
-          {(content.turns || []).map((t, i) => (
-            <div key={i} className={`tt-row ${t.role === "assistant" ? "agent" : "user"}`}>
-              <div className="tt-meta">{t.role === "assistant" ? "Assistant" : "Customer"}</div>
-              <div className="tt-bubble">{t.text}</div>
-            </div>
-          ))}
-          {(content.turns || []).length === 0 && (
-            <div className="transcript-note">No messages were captured for this conversation.</div>
-          )}
-        </div>
+        <TranslatableThread
+          tenantId={tenantId}
+          turns={(content.turns || []).map((x) => ({
+            role: x.role === "assistant" ? "agent" : "user",
+            text: x.text,
+          }))}
+          agentLabel={t("tr.assistant")}
+          userLabel={t("tr.customer")}
+          showSecs={false}
+          emptyNote={t("src.noMessages")}
+        />
       )}
       {open && content.type === "form" && (
         <div className="source-fields">
@@ -162,16 +235,16 @@ function SourceContent({ content }) {
       {open && content.type === "email" && (
         <div className="source-email">
           <div className="detail-row">
-            <span className="detail-label">From</span>
+            <span className="detail-label">{t("src.from")}</span>
             <span className="detail-value">{content.from || "—"}</span>
           </div>
           <div className="detail-row">
-            <span className="detail-label">Subject</span>
+            <span className="detail-label">{t("src.subject")}</span>
             <span className="detail-value">{content.subject || "—"}</span>
           </div>
           {content.date && (
             <div className="detail-row">
-              <span className="detail-label">Date</span>
+              <span className="detail-label">{t("src.date")}</span>
               <span className="detail-value">{content.date}</span>
             </div>
           )}
@@ -201,6 +274,7 @@ function conversationIdOf(activity, call) {
 }
 
 export default function LeadDetail({ lead, tenantId, actorName, onClose, stages = STAGES }) {
+  const { t, lang } = useLang();
   const [activities, setActivities] = useState([]);
   const [calls, setCalls] = useState([]);
   const [note, setNote] = useState("");
@@ -233,8 +307,10 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
     setNote("");
   }
 
-  async function onOptOut() {
-    if (!window.confirm(`Mark ${lead.name} as opted out? This stops all outreach and cannot be undone from here.`)) return;
+  const [confirmingOptOut, setConfirmingOptOut] = useState(false);
+
+  async function confirmOptOut() {
+    setConfirmingOptOut(false);
     await markOptOut(tenantId, lead, actorName);
   }
 
@@ -255,7 +331,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
     } catch (err) {
       console.error("delete lead failed", err);
       setDeleting(false);
-      setDeleteError("Could not delete this lead. Please try again.");
+      setDeleteError(t("detail.deleteError"));
     }
   }
 
@@ -275,13 +351,13 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
           <div className="detail-title">
             <Avatar name={lead.name} businessName={lead.businessName} size={44} />
             <div>
-              <h2>{lead.name || "Unnamed lead"}</h2>
+              <h2>{lead.name || t("detail.unnamedLead")}</h2>
               <div className="detail-sub">
-                {lead.businessName || ""} · {sourceLabel(lead.source)} · created {fmtDateTime(lead.createdAt)}
+                {lead.businessName || ""} · {labelOr(t, `source.${lead.source}`, sourceLabel(lead.source))} · {t("detail.created")} {fmtDateTime(lead.createdAt, lang)}
               </div>
             </div>
           </div>
-          <button className="btn btn-ghost detail-close" onClick={onClose} aria-label="Close">✕</button>
+          <button className="btn btn-ghost detail-close" onClick={onClose} aria-label={t("close")}>✕</button>
         </header>
 
         <StageTracker
@@ -292,12 +368,12 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
 
         <div className="detail-grid">
           <section>
-            <h3>Lead</h3>
-            <Row label="Score">
+            <h3>{t("detail.lead")}</h3>
+            <Row label={t("detail.score")}>
               <span className={`badge badge-${(lead.score || "B").toLowerCase()}`}>{lead.score || "B"}</span>{" "}
               {lead.scoreReason}
             </Row>
-            <Row label="Stage">
+            <Row label={t("detail.stage")}>
               <select
                 value={lead.stage}
                 onChange={(e) => moveStage(tenantId, lead, e.target.value, actorName)}
@@ -311,86 +387,88 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
               </select>
             </Row>
             {lead.stage === "lost" && (
-              <Row label="Loss reason">
+              <Row label={t("detail.lossReason")}>
                 <select value={lossReason} onChange={(e) => saveLossReason(e.target.value)}>
-                  <option value="">Select…</option>
+                  <option value="">{t("selectPlaceholder")}</option>
                   {LOSS_REASONS.map((r) => (
-                    <option key={r} value={r}>{r}</option>
+                    <option key={r} value={r}>{labelOr(t, `loss.${r}`, r)}</option>
                   ))}
                 </select>
               </Row>
             )}
-            <Row label="Service">{serviceLabel(lead.service)}</Row>
-            <Row label="Area">{lead.area}</Row>
-            <Row label="Timing">{timingLabel(lead.timing)}</Row>
-            <Row label="Decision-maker">
-              {lead.decisionMaker === true ? "Yes" : lead.decisionMaker === "access" ? "Has access" : lead.decisionMaker === false ? "No" : "—"}
+            <Row label={t("detail.service")}>{labelOr(t, `service.${lead.service}`, serviceLabel(lead.service))}</Row>
+            <Row label={t("detail.area")}>{lead.area}</Row>
+            <Row label={t("detail.timing")}>{labelOr(t, `timing.${lead.timing}`, timingLabel(lead.timing))}</Row>
+            <Row label={t("detail.decisionMaker")}>
+              {lead.decisionMaker === true ? t("yes") : lead.decisionMaker === "access" ? t("detail.hasAccess") : lead.decisionMaker === false ? t("no") : "—"}
             </Row>
-            <Row label="Urgency">{lead.urgency}</Row>
-            <Row label="Owner">
+            <Row label={t("detail.urgency")}>{lead.urgency}</Row>
+            <Row label={t("detail.owner")}>
               <select
                 value={lead.owner || "Unassigned"}
                 onChange={(e) => updateLead(tenantId, lead.id, { owner: e.target.value })}
               >
                 {OWNERS.map((o) => (
-                  <option key={o} value={o}>{o}</option>
+                  <option key={o} value={o}>{o === "Unassigned" ? t("detail.unassigned") : o}</option>
                 ))}
               </select>
             </Row>
-            <Row label="Summary">{lead.summary}</Row>
-            <Row label="Next step">
+            <Row label={t("detail.summary")}>{lead.summary}</Row>
+            <Row label={t("detail.nextStep")}>
               <span className="inline-edit">
                 <input value={nextStep} onChange={(e) => setNextStep(e.target.value)} />
-                <button className="btn btn-small" onClick={saveNextStep}>Save</button>
+                <button className="btn btn-small" onClick={saveNextStep}>{t("save")}</button>
               </span>
             </Row>
-            {lead.appointmentAt && <Row label="Appointment">{fmtDateTime(lead.appointmentAt)}</Row>}
+            {lead.appointmentAt && <Row label={t("detail.appointment")}>{fmtDateTime(lead.appointmentAt, lang)}</Row>}
             {lead.appointmentLink && (
-              <Row label="Calendar">
-                <a href={lead.appointmentLink} target="_blank" rel="noreferrer">Open event</a>
+              <Row label={t("detail.calendar")}>
+                <a href={lead.appointmentLink} target="_blank" rel="noreferrer">{t("detail.openEvent")}</a>
               </Row>
             )}
             {lead.recordingUrl && (
-              <Row label="Recording">
-                <a href={lead.recordingUrl} target="_blank" rel="noreferrer">Open recording</a>
+              <Row label={t("detail.recording")}>
+                <a href={lead.recordingUrl} target="_blank" rel="noreferrer">{t("detail.openRecording")}</a>
               </Row>
             )}
           </section>
 
           <section>
-            <h3>Contact & consent</h3>
-            <Row label="Phone">{lead.phone}</Row>
-            <Row label="Email">{lead.email}</Row>
-            <Row label="Language">{lead.language}</Row>
-            <Row label="Consent basis">{lead.consentBasis}</Row>
-            <Row label="Marketing consent">
-              {lead.marketingConsent ? `Yes — ${fmtDateTime(lead.marketingConsentAt)} via ${lead.marketingConsentChannel || "—"}` : "No"}
+            <h3>{t("detail.contactConsent")}</h3>
+            <Row label={t("detail.phone")}>{lead.phone}</Row>
+            <Row label={t("detail.email")}>{lead.email}</Row>
+            <Row label={t("detail.language")}>{lead.language}</Row>
+            <Row label={t("detail.consentBasis")}>{lead.consentBasis}</Row>
+            <Row label={t("detail.marketingConsent")}>
+              {lead.marketingConsent
+                ? t("detail.marketingYes", { date: fmtDateTime(lead.marketingConsentAt, lang), channel: lead.marketingConsentChannel || "—" })
+                : t("no")}
             </Row>
-            <Row label="Opt-out">
+            <Row label={t("detail.optOut")}>
               {lead.optOut ? (
-                <strong className="optout-text">OPTED OUT — do not contact</strong>
+                <strong className="optout-text">{t("detail.optedOutStrong")}</strong>
               ) : (
-                <button className="btn btn-danger btn-small" onClick={onOptOut}>Mark opt-out</button>
+                <button className="btn btn-danger btn-small" onClick={() => setConfirmingOptOut(true)}>{t("detail.markOptOut")}</button>
               )}
             </Row>
-            <Row label="Delete">
+            <Row label={t("detail.deleteLabel")}>
               <button className="btn btn-danger btn-small" onClick={askDelete}>
-                Delete lead
+                {t("detail.deleteLead")}
               </button>{" "}
-              <span className="timeline-sub">Permanent — removes the lead, its activity and call records.</span>
+              <span className="timeline-sub">{t("detail.deleteNote")}</span>
             </Row>
           </section>
         </div>
 
         <section className="timeline">
-          <h3>Activity</h3>
+          <h3>{t("detail.activity")}</h3>
           <form className="note-form" onSubmit={onAddNote}>
             <input
-              placeholder="Add a note…"
+              placeholder={t("detail.notePlaceholder")}
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
-            <button className="btn btn-primary btn-small" type="submit">Add note</button>
+            <button className="btn btn-primary btn-small" type="submit">{t("detail.addNote")}</button>
           </form>
           <ul className="timeline-list">
             {activities.map((a) => {
@@ -400,7 +478,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                 <li key={a.id}>
                   <div className="timeline-meta">
                     <span className="timeline-type">{a.type}</span>
-                    <span>{fmtDateTime(a.createdAt)}</span>
+                    <span>{fmtDateTime(a.createdAt, lang)}</span>
                     <span>{a.actor || ""}</span>
                   </div>
                   <div>{a.summary}</div>
@@ -410,33 +488,50 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                       tenantId={tenantId}
                       conversationId={convId}
                       storedTurns={call && call.transcriptTurns ? call.transcriptTurns : null}
-                      transcriptUrl={a.transcriptUrl || call?.transcriptUrl || lead.transcriptUrl || ""}
                     />
                   )}
-                  {a.sourceContent && <SourceContent content={a.sourceContent} />}
+                  {a.sourceContent && <SourceContent tenantId={tenantId} content={a.sourceContent} />}
                 </li>
               );
             })}
-            {activities.length === 0 && <li className="timeline-empty">No activity yet.</li>}
+            {activities.length === 0 && <li className="timeline-empty">{t("detail.noActivity")}</li>}
           </ul>
         </section>
       </div>
 
+      {confirmingOptOut && (
+        <div className="confirm-overlay" onClick={() => setConfirmingOptOut(false)}>
+          <div className="confirm-card" onClick={(e) => e.stopPropagation()}>
+            <h3>{t("detail.optOutTitle")}</h3>
+            <p>
+              <strong>{lead.name || t("detail.thisLead")}</strong> {t("detail.optOutBody")}
+            </p>
+            <div className="confirm-actions">
+              <button className="btn" onClick={() => setConfirmingOptOut(false)}>
+                {t("cancel")}
+              </button>
+              <button className="btn btn-danger-solid" onClick={confirmOptOut}>
+                {t("detail.optOutConfirm")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {confirmingDelete && (
         <div className="confirm-overlay" onClick={() => !deleting && setConfirmingDelete(false)}>
           <div className="confirm-card" onClick={(e) => e.stopPropagation()}>
-            <h3>Delete this lead?</h3>
+            <h3>{t("detail.deleteTitle")}</h3>
             <p>
-              <strong>{lead.name || "This lead"}</strong> will be permanently deleted,
-              together with its activity history and call records. This cannot be undone.
+              <strong>{lead.name || t("detail.thisLead")}</strong> {t("detail.deleteBody")}
             </p>
             {deleteError && <p className="confirm-error">{deleteError}</p>}
             <div className="confirm-actions">
               <button className="btn" onClick={() => setConfirmingDelete(false)} disabled={deleting}>
-                Cancel
+                {t("cancel")}
               </button>
               <button className="btn btn-danger-solid" onClick={confirmDelete} disabled={deleting}>
-                {deleting ? "Deleting…" : "Delete permanently"}
+                {deleting ? t("detail.deleting") : t("detail.deletePermanently")}
               </button>
             </div>
           </div>

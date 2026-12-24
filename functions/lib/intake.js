@@ -29,6 +29,9 @@ async function loadTenantConfig(db, tenantId) {
     tenant: data,
     serviceAreas: data.serviceAreas && data.serviceAreas.length ? data.serviceAreas : DEFAULT_SERVICE_AREAS,
     services: data.services && data.services.length ? data.services : DEFAULT_SERVICES,
+    // Owner-set scoring overrides (panel Lead scoring dialog). scoreLead
+    // sanitizes this over its defaults; absent/malformed = default rules.
+    scoring: data.scoring && typeof data.scoring === "object" ? data.scoring : null,
   };
 }
 

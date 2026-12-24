@@ -21,20 +21,25 @@ service cloud.firestore {
         && membership().tenantId == tenantId;
     }
 
-    // Membership doc: a user may read only their own. No client writes —
-    // membership is granted from the console so nobody can self-assign a tenant.
+    // Membership doc: a user may read only their own. Membership itself is
+    // granted from the console so nobody can self-assign a tenant — the ONE
+    // client write allowed here is the user setting their own panel
+    // language (`language` field of their own doc, nothing else).
     match /users/{userId} {
       allow read: if signedIn() && request.auth.uid == userId;
-      allow write: if false;
+      allow update: if signedIn() && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['language']);
+      allow create, delete: if false;
     }
 
     // Tenant root doc: members may read it (service areas, services, settings).
     // Members may also update ONLY the `stages` field (custom pipeline
-    // columns from the panel); every other field stays console-managed.
+    // columns from the panel) and the `scoring` field (the owner's
+    // lead-scoring settings); every other field stays console-managed.
     match /tenants/{tenantId} {
       allow read: if isTenantMember(tenantId);
       allow update: if isTenantMember(tenantId)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stages']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stages', 'scoring']);
       allow create, delete: if false;
 
       // Everything under the tenant — leads and their activities, calls,

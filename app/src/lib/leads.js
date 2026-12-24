@@ -15,6 +15,7 @@ import {
 } from "firebase/firestore";
 import { db, auth } from "../firebase-config";
 import { normalizePhone, normalizeEmail, normalizeBusinessName, normalizeName } from "./normalize";
+import { translate } from "./i18n";
 
 export const leadsCollection = (tenantId) => collection(db, "tenants", tenantId, "leads");
 export const activitiesCollection = (tenantId, leadId) =>
@@ -76,6 +77,33 @@ export async function fetchTranscript(tenantId, conversationId) {
     `${FUNCTIONS_BASE}/getTranscript?tenant=${encodeURIComponent(tenantId)}` +
     `&conversationId=${encodeURIComponent(conversationId)}`;
   const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  let body = null;
+  try {
+    body = await res.json();
+  } catch {
+    // non-JSON response — body stays null, caller keys off status
+  }
+  return { status: res.status, body };
+}
+
+/**
+ * Translate texts into the panel language via the translateContent
+ * function. Same ID-token pattern as fetchTranscript. Returns
+ * { status, body } — body.translations aligns with the input order;
+ * status 502 means the translation service failed upstream.
+ */
+export async function fetchTranslations(tenantId, texts, targetLang) {
+  const user = auth.currentUser;
+  if (!user) throw new Error("not-signed-in");
+  const token = await user.getIdToken();
+  const res = await fetch(`${FUNCTIONS_BASE}/translateContent`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ tenant: tenantId, texts, targetLang }),
+  });
   let body = null;
   try {
     body = await res.json();
@@ -195,6 +223,32 @@ export async function saveTenantStages(tenantId, stages) {
 }
 
 /**
+ * The tenant's lead-scoring overrides live on the tenant doc
+ * (tenants/{id}.scoring — see functions/lib/scoring.js for the shape).
+ * Absent → null and the intake gate uses its built-in defaults.
+ */
+export function subscribeTenantScoring(tenantId, onData, onError) {
+  return onSnapshot(
+    doc(db, "tenants", tenantId),
+    (snap) => onData(snap.exists() ? snap.data().scoring || null : null),
+    onError
+  );
+}
+
+/** Save the tenant's full scoring object. Rules allow members to update ONLY stages/scoring. */
+export async function saveTenantScoring(tenantId, scoring) {
+  await updateDoc(doc(db, "tenants", tenantId), { scoring });
+}
+
+/**
+ * Save the signed-in user's panel language on their own users/{uid} doc.
+ * Rules allow a user to update ONLY the `language` field of their own doc.
+ */
+export async function saveUserLanguage(uid, language) {
+  await updateDoc(doc(db, "users", uid), { language });
+}
+
+/**
  * Move every lead in one stage to another stage (used when a stage is
  * deleted). Batched stage-only updates — no per-lead activity entries,
  * this is housekeeping, not a pipeline event.
@@ -276,18 +330,18 @@ export function toDate(ts) {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export function leadAge(ts) {
+export function leadAge(ts, lang = "en") {
   const d = toDate(ts);
   if (!d) return "";
   const mins = Math.max(0, Math.floor((Date.now() - d.getTime()) / 60000));
-  if (mins < 60) return `${mins}m old`;
+  if (mins < 60) return translate(lang, "age.minutes", { n: mins });
   const h = Math.floor(mins / 60);
-  if (h < 24) return `${h}h old`;
-  return `${Math.floor(h / 24)}d old`;
+  if (h < 24) return translate(lang, "age.hours", { n: h });
+  return translate(lang, "age.days", { n: Math.floor(h / 24) });
 }
 
-export function fmtDateTime(ts) {
+export function fmtDateTime(ts, lang = "en") {
   const d = toDate(ts);
   if (!d) return "—";
-  return d.toLocaleString("en-CA", { timeZone: "America/Toronto" });
+  return d.toLocaleString(lang === "tr" ? "tr-TR" : "en-CA", { timeZone: "America/Toronto" });
 }

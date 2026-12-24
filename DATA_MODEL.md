@@ -22,6 +22,8 @@ One doc per business. Created in the console (or by an admin script), never by t
 | `name` | string | Business display name, e.g. `"Rav Link Inc."` |
 | `serviceAreas` | string[] | Controlled list used by the scoring gate, e.g. `["Toronto","Barrie","Vaughan", …]` |
 | `services` | string[] | Controlled list of sellable service ids (see `app/src/lib/constants.js`) |
+| `stages` | array | Optional — the tenant's custom pipeline columns `[{id, label}]`, edited from the panel's stage manager. Absent/empty → the built-in defaults. Panel members may update ONLY this field and `scoring` (firestore.rules) |
+| `scoring` | map | Optional — the owner's lead-scoring overrides, edited from the panel's Lead scoring dialog. Shape + semantics in the Scoring gate section below. Absent → built-in defaults |
 | `notifySmsTo` | string (E.164) | Optional override; falls back to function env |
 | `notifyEmailTo` | string | Optional override; falls back to function env |
 | `createdAt` | timestamp | |
@@ -36,6 +38,7 @@ Firebase Auth uid → tenant membership. This doc is what `firestore.rules` chec
 | `role` | string | `owner` \| `admin` \| `member` |
 | `displayName` | string | e.g. `"Matt"`, `"Gizem"` |
 | `email` | string | Same as the Auth account |
+| `language` | string | Optional — the user's panel language: `"en"` \| `"tr"`. Absent → the panel asks once at first login (in-app dialog) and saves the choice here. This is the ONLY field a user may write on their own doc (firestore.rules: self-update with `affectedKeys` = `['language']` only); everything else on this doc is console-managed |
 
 ## `tenants/{tenantId}/leads/{leadId}`
 
@@ -171,9 +174,38 @@ but no phone/email match → **no auto-merge**; a human reviews.
 
 | Score | Rule | Result |
 |---|---|---|
-| **A** | In-area + service matches the tenant's list + timing ≤ 3 months + decision-maker (or has access) + complete contact info (name + phone + email or business) | Lead created · owner notified by SMS + email within seconds |
+| **A** | In-area + service matches the tenant's list + timing ≤ `aMaxMonths` + decision-maker (or has access) + complete contact info (name + phone + email or business) | Lead created · owner notified by SMS + email within seconds |
 | **B** | Fits, but something is missing (timing far out, decision-maker unclear, info incomplete) | Lead created · nurture |
-| **C** | Out of area · service not offered · student · job seeker · vendor pitch · spam · no contact info at all | **Not a lead** — `channelLogs` entry with the reason |
+| **C** | Student · job seeker · vendor pitch · spam · no contact info at all — plus out-of-area / service-not-offered when the tenant's setting says reject | **Not a lead** — `channelLogs` entry with the reason |
 
 Every score carries a mandatory one-line `scoreReason`; the rules are code, so any score can
 be explained and the rules can be tuned (review monthly against A → Won conversion).
+
+**Owner-configurable bar (2026-12-24).** The boss sets the quality bar from the panel's
+Lead scoring dialog, in their own language; it is stored as the tenant doc's `scoring`
+object and read by the intake gate on every contact:
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `aMaxMonths` | number (1–24) | `3` | An A lead must start within this many months; later timing is a B gap (`"timing beyond N months"` in the reason) |
+| `aRequiresDecisionMaker` | bool | `true` | When on, a non-decision-maker cannot score A |
+| `aRequiresCompleteContact` | bool | `true` | When on, incomplete contact info cannot score A |
+| `outOfArea` | `"c"` \| `"b"` | `"c"` | `"c"` = out-of-area contacts are rejected to the channel log; `"b"` = they become B leads with an "out of service area" gap |
+| `serviceNotOffered` | `"c"` \| `"b"` | `"c"` | Same choice for services the tenant does not offer |
+
+The hard gates — spam, student, job seeker, vendor pitch, no usable contact info — are
+**never** configurable and always score C. Malformed values in the stored object fall
+back to the defaults (`scoringConfig` in `functions/lib/scoring.js`), so a hand-edited
+tenant doc cannot break intake. Defaults reproduce the original fixed rules exactly.
+
+## Panel translation (`translateContent` function)
+
+The panel can translate a call transcript or WhatsApp thread into the signed-in user's
+CRM language (owner request 2026-12-24). The `translateContent` Cloud Function takes a
+Firebase ID token (same pattern as `getTranscript`), verifies the caller's
+`users/{uid}.tenantId` membership (a `tenant` in the body that disagrees → 403), and
+translates `{ texts, targetLang: "en"|"tr" }` through the Google Cloud Translation API
+(v2 client, runtime project). Input is capped (max 100 texts × 4000 chars, cleaned by
+`functions/lib/translate.js`); an upstream failure returns 502 and the panel shows a
+friendly localized note. Translations are cached in panel component state only — the
+stored turns are never modified, and text content is never logged.

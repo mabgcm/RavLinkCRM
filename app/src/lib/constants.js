@@ -89,3 +89,14 @@ export const LOSS_REASONS = [
 export const OWNERS = ["Matt", "Gizem", "Unassigned"];
 
 export const SCORES = ["A", "B"];
+
+// Lead-scoring defaults — mirror of SCORING_DEFAULTS in
+// functions/lib/scoring.js. The tenant doc's `scoring` object overrides
+// these; the panel's Lead scoring dialog edits the full object.
+export const DEFAULT_SCORING = {
+  aMaxMonths: 3,
+  aRequiresDecisionMaker: true,
+  aRequiresCompleteContact: true,
+  outOfArea: "c",
+  serviceNotOffered: "c",
+};
