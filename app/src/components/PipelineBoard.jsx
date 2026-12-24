@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { STAGES, serviceLabel, sourceLabel } from "../lib/constants";
 import { leadAge, moveStage } from "../lib/leads";
 
@@ -6,9 +6,38 @@ function ScoreBadge({ score }) {
   return <span className={`badge badge-${(score || "B").toLowerCase()}`}>{score || "B"}</span>;
 }
 
-export function LeadCard({ lead, tenantId, actorName, onOpen }) {
+// Suppresses the click that can fire right after a drag ends on the same card.
+let lastDragEndAt = 0;
+
+export function LeadCard({ lead, tenantId, actorName, onOpen, dragging, onDragBegin, onDragFinish }) {
+  const grabBlocked = useRef(false);
+
+  function handleDragStart(e) {
+    if (grabBlocked.current) {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.setData("text/plain", lead.id);
+    e.dataTransfer.effectAllowed = "move";
+    onDragBegin(lead);
+  }
+
+  function handleDragEnd() {
+    lastDragEndAt = Date.now();
+    onDragFinish();
+  }
+
   return (
-    <div className="lead-card" onClick={() => onOpen(lead)}>
+    <div
+      className={`lead-card${dragging ? " lead-card-dragging" : ""}`}
+      draggable
+      onDragStart={handleDragStart}
+      onDragEnd={handleDragEnd}
+      onClick={() => {
+        if (Date.now() - lastDragEndAt < 200) return;
+        onOpen(lead);
+      }}
+    >
       <div className="lead-card-top">
         <strong>{lead.name || "Unnamed"}</strong>
         <ScoreBadge score={lead.score} />
@@ -21,7 +50,14 @@ export function LeadCard({ lead, tenantId, actorName, onOpen }) {
         {lead.area || "—"} · {leadAge(lead.createdAt)}
         {lead.optOut && <span className="optout-tag">OPTED OUT</span>}
       </div>
-      <div className="lead-card-actions" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="lead-card-actions"
+        onClick={(e) => e.stopPropagation()}
+        onMouseDownCapture={(e) => {
+          // Grabbing the stage dropdown must not start a card drag.
+          grabBlocked.current = Boolean(e.target.closest("select"));
+        }}
+      >
         <select
           aria-label="Move stage"
           value={lead.stage}
@@ -45,6 +81,22 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen }) {
   const [mobileStage, setMobileStage] = useState(null);
   const activeMobileStage = mobileStage || (firstWithLeads ? firstWithLeads.id : "new");
 
+  // Drag & drop between stage columns (desktop pointer flow; the dropdown
+  // on each card remains as the fallback and the touch path).
+  const [dragLead, setDragLead] = useState(null);
+  const [dragOverStage, setDragOverStage] = useState(null);
+
+  function handleDrop(e, stage) {
+    e.preventDefault();
+    const id = e.dataTransfer.getData("text/plain") || (dragLead && dragLead.id);
+    const lead = leads.find((l) => l.id === id);
+    setDragLead(null);
+    setDragOverStage(null);
+    if (lead && lead.stage !== stage.id) {
+      moveStage(tenantId, lead, stage.id, actorName);
+    }
+  }
+
   return (
     <div className="board-wrap">
       <div className="board-switcher" role="tablist" aria-label="Pipeline stage">
@@ -66,10 +118,21 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen }) {
       <div className="board">
         {STAGES.map((stage) => {
           const inStage = leads.filter((l) => l.stage === stage.id);
+          const isDropTarget = dragLead && dragOverStage === stage.id && dragLead.stage !== stage.id;
           return (
             <section
-              className={`board-col${stage.id === activeMobileStage ? " board-col-active" : ""}`}
+              className={`board-col${stage.id === activeMobileStage ? " board-col-active" : ""}${isDropTarget ? " board-col-drop" : ""}`}
               key={stage.id}
+              onDragOver={(e) => {
+                if (!dragLead) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                setDragOverStage(stage.id);
+              }}
+              onDragLeave={() => {
+                if (dragOverStage === stage.id) setDragOverStage(null);
+              }}
+              onDrop={(e) => handleDrop(e, stage)}
             >
               <header className="board-col-head">
                 {stage.label} <span className="count">{inStage.length}</span>
@@ -82,6 +145,12 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen }) {
                     tenantId={tenantId}
                     actorName={actorName}
                     onOpen={onOpen}
+                    dragging={Boolean(dragLead && dragLead.id === lead.id)}
+                    onDragBegin={setDragLead}
+                    onDragFinish={() => {
+                      setDragLead(null);
+                      setDragOverStage(null);
+                    }}
                   />
                 ))}
                 {inStage.length === 0 && <div className="board-empty">No leads</div>}
