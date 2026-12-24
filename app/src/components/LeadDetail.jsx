@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   STAGES, OWNERS, LOSS_REASONS,
-  serviceLabel, sourceLabel, timingLabel,
+  serviceLabel, sourceLabel, timingLabel, stageColor,
 } from "../lib/constants";
 import {
   subscribeActivities, subscribeCalls, fetchTranscript,
@@ -14,6 +14,36 @@ function Row({ label, children }) {
     <div className="detail-row">
       <span className="detail-label">{label}</span>
       <span className="detail-value">{children || "—"}</span>
+    </div>
+  );
+}
+
+/**
+ * Stage tracker (Monday/HubSpot pattern): the lead's progress through the
+ * pipeline as a segmented bar under the detail header. Clicking a segment
+ * moves the lead to that stage.
+ */
+function StageTracker({ stages, currentId, onMove }) {
+  const idx = stages.findIndex((s) => s.id === currentId);
+  if (idx < 0) return null;
+  return (
+    <div className="stage-tracker" role="tablist" aria-label="Pipeline stage">
+      {stages.map((s, i) => {
+        const state = i < idx ? "done" : i === idx ? "current" : "todo";
+        return (
+          <button
+            key={s.id}
+            role="tab"
+            aria-selected={state === "current"}
+            className={`stage-step stage-step-${state}`}
+            style={state === "current" ? { background: stageColor(s.id, stages), borderColor: stageColor(s.id, stages) } : undefined}
+            onClick={() => state !== "current" && onMove(s.id)}
+            title={state === "current" ? s.label : `Move to ${s.label}`}
+          >
+            {s.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -253,6 +283,12 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
           </div>
           <button className="btn btn-ghost detail-close" onClick={onClose} aria-label="Close">✕</button>
         </header>
+
+        <StageTracker
+          stages={stages}
+          currentId={lead.stage}
+          onMove={(stageId) => moveStage(tenantId, lead, stageId, actorName)}
+        />
 
         <div className="detail-grid">
           <section>

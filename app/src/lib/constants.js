@@ -14,6 +14,18 @@ export const STAGES = [
 export const stageLabel = (id, stages = STAGES) =>
   (stages.find((s) => s.id === id) || {}).label || id || "—";
 
+// One colour per stage, assigned by position in the tenant's stage list —
+// the same colour follows the stage across the board header, the mobile
+// chips and the detail stage tracker, so colour always means "stage".
+const STAGE_COLORS = ["#5A2BE7", "#2563EB", "#0E7490", "#B45309", "#15803D", "#BE185D", "#6D28D9", "#334155"];
+
+export function stageColor(id, stages = STAGES) {
+  if (id === "won") return "#15803D";
+  if (id === "lost") return "#B3261E";
+  const idx = (stages || []).findIndex((s) => s.id === id);
+  return STAGE_COLORS[(idx < 0 ? 0 : idx) % STAGE_COLORS.length];
+}
+
 /** Slug for a custom stage label, made unique against the existing ids. */
 export function makeStageId(label, existing = []) {
   const base =

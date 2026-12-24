@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { STAGES, makeStageId, serviceLabel, sourceLabel } from "../lib/constants";
+import { STAGES, makeStageId, serviceLabel, sourceLabel, stageColor } from "../lib/constants";
 import { leadAge, moveStage, saveTenantStages, reassignStageLeads } from "../lib/leads";
 import Avatar from "./Avatar";
 
@@ -48,6 +48,7 @@ export function LeadCard({ lead, tenantId, actorName, onOpen, stages, dragging, 
       <div className="lead-card-meta">
         {serviceLabel(lead.service)} · {lead.area || "—"}
       </div>
+      {lead.nextStep && <div className="lead-card-next">→ Next: {lead.nextStep}</div>}
       <div className="lead-card-foot">
         <span className="source-chip">{sourceLabel(lead.source)}</span>
         <span className="lead-card-age">{leadAge(lead.createdAt)}</span>
@@ -319,7 +320,11 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
         onDrop={isOrphan ? undefined : (e) => handleDrop(e, stage)}
       >
         <header className="board-col-head">
-          {label} <span className="count">{inStage.length}</span>
+          <span className="board-col-title">
+            {!isOrphan && <span className="stage-dot" style={{ background: stageColor(stage.id, stages) }} />}
+            {label}
+          </span>
+          <span className="count">{inStage.length}</span>
         </header>
         <div className="board-col-body">
           {inStage.map((lead) => (
@@ -358,6 +363,7 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
               onClick={() => setMobileStage(stage.id)}
             >
               {stage.label} <span className="board-chip-count">{count}</span>
+              <span className="stage-dot" style={{ background: stageColor(stage.id, stages) }} />
             </button>
           );
         })}
