@@ -165,7 +165,13 @@ exports.whatsappIntake = onRequest({ region: REGION }, (req, res) =>
   handleIntake(req, res, "whatsapp", mapWhatsApp(req.body || {}))
 );
 
-exports.siteIntake = onRequest({ region: REGION }, (req, res) =>
+// cors:true is REQUIRED here and must not be removed: the website form calls
+// this endpoint cross-origin from the browser, and without CORS handling the
+// browser's preflight (OPTIONS) is rejected and the submission is silently
+// dropped — the form still succeeds, only the CRM copy never arrives. This
+// was the root cause of the "form didn't reach the CRM" bug found 2026-12-24
+// (direct API tests always passed because they send no preflight).
+exports.siteIntake = onRequest({ region: REGION, cors: true }, (req, res) =>
   handleIntake(req, res, "site", mapWhatsApp(req.body || {}), { siteTokenOk: true })
 );
 

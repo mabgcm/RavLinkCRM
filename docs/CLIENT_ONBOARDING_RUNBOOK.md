@@ -158,6 +158,17 @@ its own HMAC secret (step 2).
 ## Known pitfalls (all hit or verified on day one)
 
 - Wrong Google account in the console → verify before every session.
+- **Browser form submissions silently missing from the CRM** → the intake
+  endpoint must answer CORS preflights. The site form calls `siteIntake`
+  cross-origin from the browser; if the function rejects the OPTIONS
+  preflight (or omits `Access-Control-Allow-Origin`), the browser drops
+  the POST without any visible error — the form itself still succeeds
+  (its own email/API path works), so the failure is invisible everywhere
+  except the CRM. API-level tests do NOT catch this (they send no
+  preflight). Rule: `siteIntake` keeps `cors: true`, and every
+  site-channel verification MUST include one real browser submission
+  watched landing in the panel — an API replay plus an already-existing
+  panel record is a false positive (hit exactly this way on 2026-12-23).
 - Vercel serving the `master` branch → Production branch must be `main`,
   root directory `app`.
 - ElevenLabs agent left unpublished → always Publish, then re-test by phone.
@@ -179,10 +190,17 @@ its own HMAC secret (step 2).
   before any redeploy, preserve the current value from the shell copy, or
   the voice endpoint silently falls back to header auth and real
   ElevenLabs calls start failing with 401.
-- Current Cloud Shell working copy (2026-12-23): `~/ravlink-crm-v4`,
-  deployed for the transcript release (stored transcripts + the
-  `getTranscript` function). `ELEVENLABS_API_KEY` (key name "Rav Link
-  CRM", ElevenAgents Read, created 2026-12-23 under the bugucam
-  ElevenLabs account) exists ONLY in that copy's `functions/.env` too —
-  preserve both secrets before any redeploy. A backup of the pre-v4 env
-  sits at `~/preserved.env` in the same Cloud Shell home.
+- Current Cloud Shell working copy (2026-12-23, updated late evening):
+  `~/ravlink-crm-v6`, deployed for the source-content release (every
+  lead's origin material — WhatsApp thread, form answers, email — is
+  stored on its activity and rendered in the panel; cross-channel dedup
+  verified live). `ELEVENLABS_API_KEY` (key name "Rav Link CRM",
+  ElevenAgents Read, created 2026-12-23 under the bugucam ElevenLabs
+  account) exists ONLY in the shell copies' `functions/.env` — preserve
+  the whole env before any redeploy. Env backups in the same Cloud
+  Shell home: `~/preserved-v6.env` (current), `~/preserved-v5.env`,
+  `~/preserved.env`.
+- ElevenLabs conversation-page URLs are DEAD (their
+  /app/conversational-ai/conversations/<id> links land on a "Page not
+  found" page — verified 2026-12-23). The CRM stores no transcript URL
+  and renders transcripts natively; do not reintroduce ElevenLabs links.
