@@ -102,36 +102,55 @@ export default function App() {
 
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="brand">Rav Link <span>CRM</span></div>
-        <div className="topbar-actions">
-          <input
-            className="search"
-            placeholder="Search name or phone…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <div className="view-toggle" role="tablist">
-            <button className={view === "board" ? "active" : ""} onClick={() => setView("board")}>
-              Board
-            </button>
-            <button className={view === "list" ? "active" : ""} onClick={() => setView("list")}>
-              List
-            </button>
-          </div>
-          <button className="btn btn-primary" onClick={() => setShowForm(true)}>+ Add lead</button>
-          <span className="user-chip">{actorName}</span>
-          <button className="btn btn-ghost" onClick={() => signOut(auth)}>Sign out</button>
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brand-mark">RL</span>
+          <span className="brand-name">Rav Link <span>CRM</span></span>
         </div>
-      </header>
+        <nav className="side-nav">
+          <button className={view === "board" ? "active" : ""} onClick={() => setView("board")}>
+            <span className="nav-ico">▦</span> Pipeline
+            <span className="nav-count">{leads.length}</span>
+          </button>
+          <button className={view === "list" ? "active" : ""} onClick={() => setView("list")}>
+            <span className="nav-ico">☰</span> All leads
+            <span className="nav-count">{leads.length}</span>
+          </button>
+        </nav>
+        <div className="sidebar-foot">
+          <div className="user-chip" title={user.email || ""}>{actorName}</div>
+          <button className="btn btn-ghost btn-small" onClick={() => signOut(auth)}>Sign out</button>
+        </div>
+      </aside>
 
-      <main className="main">
-        {view === "board" ? (
-          <PipelineBoard leads={filtered} tenantId={tenantId} actorName={actorName} onOpen={setSelected} stages={stages} />
-        ) : (
-          <LeadList leads={filtered} onOpen={setSelected} stages={stages} />
-        )}
-      </main>
+      <div className="content">
+        <header className="page-head">
+          <div className="page-title">
+            <h1>{view === "board" ? "Pipeline" : "All leads"}</h1>
+            <p className="muted">
+              {filtered.length} of {leads.length} leads
+              {search.trim() ? " — filtered by your search" : ""}
+            </p>
+          </div>
+          <div className="page-actions">
+            <input
+              className="search"
+              placeholder="Search name, business or phone…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <button className="btn btn-primary" onClick={() => setShowForm(true)}>+ Add lead</button>
+          </div>
+        </header>
+
+        <main className="main">
+          {view === "board" ? (
+            <PipelineBoard leads={filtered} tenantId={tenantId} actorName={actorName} onOpen={setSelected} stages={stages} />
+          ) : (
+            <LeadList leads={filtered} onOpen={setSelected} stages={stages} />
+          )}
+        </main>
+      </div>
 
       {selected && (
         <LeadDetail

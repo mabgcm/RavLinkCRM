@@ -1,6 +1,7 @@
 import React from "react";
 import { STAGES, serviceLabel, sourceLabel, stageLabel } from "../lib/constants";
 import { leadAge } from "../lib/leads";
+import Avatar from "./Avatar";
 
 export default function LeadList({ leads, onOpen, stages = STAGES }) {
   if (!leads.length) return <div className="empty-state">No leads match.</div>;
@@ -25,8 +26,11 @@ export default function LeadList({ leads, onOpen, stages = STAGES }) {
             {leads.map((lead) => (
               <tr key={lead.id} onClick={() => onOpen(lead)}>
                 <td>
-                  <strong>{lead.name || "Unnamed"}</strong>
-                  {lead.optOut && <span className="optout-tag">OPTED OUT</span>}
+                  <span className="cell-person">
+                    <Avatar name={lead.name} businessName={lead.businessName} size={28} />
+                    <strong>{lead.name || "Unnamed"}</strong>
+                    {lead.optOut && <span className="optout-tag">OPTED OUT</span>}
+                  </span>
                 </td>
                 <td>{lead.businessName || "—"}</td>
                 <td>{serviceLabel(lead.service)}</td>
@@ -51,7 +55,8 @@ export default function LeadList({ leads, onOpen, stages = STAGES }) {
         {leads.map((lead) => (
           <div className="lead-card" key={lead.id} onClick={() => onOpen(lead)}>
             <div className="lead-card-top">
-              <strong>{lead.name || "Unnamed"}</strong>
+              <Avatar name={lead.name} businessName={lead.businessName} size={32} />
+              <strong className="lead-card-name">{lead.name || "Unnamed"}</strong>
               <span className={`badge badge-${(lead.score || "B").toLowerCase()}`}>
                 {lead.score || "B"}
               </span>

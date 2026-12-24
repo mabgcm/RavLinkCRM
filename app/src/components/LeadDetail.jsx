@@ -7,6 +7,7 @@ import {
   subscribeActivities, subscribeCalls, fetchTranscript,
   addNote, markOptOut, moveStage, updateLead, deleteLead, fmtDateTime,
 } from "../lib/leads";
+import Avatar from "./Avatar";
 
 function Row({ label, children }) {
   return (
@@ -241,13 +242,16 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
     <div className="detail-overlay" onClick={onClose}>
       <div className="detail-panel" onClick={(e) => e.stopPropagation()}>
         <header className="detail-head">
-          <div>
-            <h2>{lead.name || "Unnamed lead"}</h2>
-            <div className="detail-sub">
-              {lead.businessName || ""} · {sourceLabel(lead.source)} · created {fmtDateTime(lead.createdAt)}
+          <div className="detail-title">
+            <Avatar name={lead.name} businessName={lead.businessName} size={44} />
+            <div>
+              <h2>{lead.name || "Unnamed lead"}</h2>
+              <div className="detail-sub">
+                {lead.businessName || ""} · {sourceLabel(lead.source)} · created {fmtDateTime(lead.createdAt)}
+              </div>
             </div>
           </div>
-          <button className="btn btn-ghost" onClick={onClose} aria-label="Close">✕</button>
+          <button className="btn btn-ghost detail-close" onClick={onClose} aria-label="Close">✕</button>
         </header>
 
         <div className="detail-grid">

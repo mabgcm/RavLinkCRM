@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { STAGES, makeStageId, serviceLabel, sourceLabel } from "../lib/constants";
 import { leadAge, moveStage, saveTenantStages, reassignStageLeads } from "../lib/leads";
+import Avatar from "./Avatar";
 
 function ScoreBadge({ score }) {
   return <span className={`badge badge-${(score || "B").toLowerCase()}`}>{score || "B"}</span>;
@@ -39,15 +40,17 @@ export function LeadCard({ lead, tenantId, actorName, onOpen, stages, dragging, 
       }}
     >
       <div className="lead-card-top">
-        <strong>{lead.name || "Unnamed"}</strong>
+        <Avatar name={lead.name} businessName={lead.businessName} size={32} />
+        <strong className="lead-card-name">{lead.name || "Unnamed"}</strong>
         <ScoreBadge score={lead.score} />
       </div>
       {lead.businessName && <div className="lead-card-biz">{lead.businessName}</div>}
       <div className="lead-card-meta">
-        {serviceLabel(lead.service)} · {sourceLabel(lead.source)}
+        {serviceLabel(lead.service)} · {lead.area || "—"}
       </div>
-      <div className="lead-card-meta">
-        {lead.area || "—"} · {leadAge(lead.createdAt)}
+      <div className="lead-card-foot">
+        <span className="source-chip">{sourceLabel(lead.source)}</span>
+        <span className="lead-card-age">{leadAge(lead.createdAt)}</span>
         {lead.optOut && <span className="optout-tag">OPTED OUT</span>}
       </div>
       <div
