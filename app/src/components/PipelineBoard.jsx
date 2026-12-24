@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { STAGES, makeStageId, serviceLabel, sourceLabel } from "../lib/constants";
-import { leadAge, moveStage, saveTenantStages } from "../lib/leads";
+import { leadAge, moveStage, saveTenantStages, reassignStageLeads } from "../lib/leads";
 
 function ScoreBadge({ score }) {
   return <span className={`badge badge-${(score || "B").toLowerCase()}`}>{score || "B"}</span>;
@@ -63,12 +63,205 @@ export function LeadCard({ lead, tenantId, actorName, onOpen, stages, dragging, 
           value={lead.stage}
           onChange={(e) => moveStage(tenantId, lead, e.target.value, actorName)}
         >
+          {!stages.some((s) => s.id === lead.stage) && (
+            <option value={lead.stage}>{lead.stage}</option>
+          )}
           {stages.map((s) => (
             <option key={s.id} value={s.id}>
               Move to: {s.label}
             </option>
           ))}
         </select>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Stage manager — full control over the tenant's pipeline columns:
+ * add (with position), rename (label only; ids are stable), reorder,
+ * and delete. Deleting a stage with leads in it first moves those leads
+ * to a stage the user picks. Every change saves the tenant's stage list
+ * immediately (rules allow members to update only that field).
+ */
+function StageManager({ tenantId, stages, leads, onClose }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [drafts, setDrafts] = useState({}); // stageId -> edited label
+  const [newName, setNewName] = useState("");
+  const [newPos, setNewPos] = useState("end"); // "end" or a stage id = insert before it
+  const [deleteTarget, setDeleteTarget] = useState(null); // stage object
+  const [moveTo, setMoveTo] = useState("");
+
+  const countOf = (id) => leads.filter((l) => l.stage === id).length;
+
+  async function save(next, after) {
+    setBusy(true);
+    setError("");
+    try {
+      await saveTenantStages(tenantId, next);
+      if (after) after();
+    } catch (err) {
+      console.error("stage save failed", err);
+      setError("Could not save. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function commitRename(stage) {
+    const label = (drafts[stage.id] != null ? drafts[stage.id] : stage.label).trim();
+    if (!label || label === stage.label) {
+      setDrafts((d) => ({ ...d, [stage.id]: stage.label }));
+      return;
+    }
+    save(stages.map((s) => (s.id === stage.id ? { ...s, label } : s)));
+  }
+
+  function reorder(index, dir) {
+    const j = index + dir;
+    if (j < 0 || j >= stages.length) return;
+    const next = [...stages];
+    const [item] = next.splice(index, 1);
+    next.splice(j, 0, item);
+    save(next);
+  }
+
+  function submitAdd(e) {
+    e.preventDefault();
+    const label = newName.trim();
+    if (!label) {
+      setError("Enter a stage name.");
+      return;
+    }
+    if (stages.some((s) => s.label.toLowerCase() === label.toLowerCase())) {
+      setError("A stage with that name already exists.");
+      return;
+    }
+    const stage = { id: makeStageId(label, stages), label };
+    const next = [...stages];
+    if (newPos === "end") next.push(stage);
+    else next.splice(next.findIndex((s) => s.id === newPos), 0, stage);
+    save(next, () => {
+      setNewName("");
+      setNewPos("end");
+    });
+  }
+
+  function askDelete(stage) {
+    setError("");
+    setDeleteTarget(stage);
+    const others = stages.filter((s) => s.id !== stage.id);
+    setMoveTo(others.length ? others[0].id : "");
+  }
+
+  async function confirmDelete() {
+    const stage = deleteTarget;
+    const count = countOf(stage.id);
+    setBusy(true);
+    setError("");
+    try {
+      if (count > 0) {
+        if (!moveTo) throw new Error("no-target-stage");
+        await reassignStageLeads(tenantId, stage.id, moveTo);
+      }
+      await saveTenantStages(tenantId, stages.filter((s) => s.id !== stage.id));
+      setDeleteTarget(null);
+    } catch (err) {
+      console.error("stage delete failed", err);
+      setError("Could not delete the stage. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="confirm-overlay" onClick={() => !busy && onClose()}>
+      <div className="confirm-card stage-manager" onClick={(e) => e.stopPropagation()}>
+        {!deleteTarget ? (
+          <>
+            <h3>Pipeline stages</h3>
+            <p>Rename, reorder, add or delete columns. Changes apply to your whole team right away.</p>
+            <div className="stage-list">
+              {stages.map((stage, i) => (
+                <div className="stage-row" key={stage.id}>
+                  <input
+                    value={drafts[stage.id] != null ? drafts[stage.id] : stage.label}
+                    onChange={(e) => setDrafts((d) => ({ ...d, [stage.id]: e.target.value }))}
+                    onBlur={() => commitRename(stage)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                    }}
+                    aria-label="Stage name"
+                  />
+                  <span className="stage-count">{countOf(stage.id)}</span>
+                  <button className="btn btn-small" onClick={() => reorder(i, -1)} disabled={busy || i === 0} aria-label="Move up">↑</button>
+                  <button className="btn btn-small" onClick={() => reorder(i, 1)} disabled={busy || i === stages.length - 1} aria-label="Move down">↓</button>
+                  <button
+                    className="btn btn-danger btn-small"
+                    onClick={() => askDelete(stage)}
+                    disabled={busy || stages.length <= 1}
+                    title={stages.length <= 1 ? "The last stage cannot be deleted" : "Delete stage"}
+                  >
+                    Delete
+                  </button>
+                </div>
+              ))}
+            </div>
+            <form onSubmit={submitAdd} className="stage-add-form">
+              <input
+                placeholder="New stage name — e.g. Follow-up"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+              />
+              <select value={newPos} onChange={(e) => setNewPos(e.target.value)} aria-label="Position">
+                <option value="end">At the end</option>
+                {stages.map((s) => (
+                  <option key={s.id} value={s.id}>Before: {s.label}</option>
+                ))}
+              </select>
+              <button type="submit" className="btn btn-primary" disabled={busy}>Add stage</button>
+            </form>
+            {error && <p className="confirm-error">{error}</p>}
+            <div className="confirm-actions">
+              <button className="btn" onClick={onClose} disabled={busy}>Done</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h3>Delete “{deleteTarget.label}”?</h3>
+            {countOf(deleteTarget.id) > 0 ? (
+              <>
+                <p>
+                  This stage has <strong>{countOf(deleteTarget.id)} lead(s)</strong>. They are not
+                  deleted — they move to the stage you pick:
+                </p>
+                <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label="Move leads to">
+                  {stages
+                    .filter((s) => s.id !== deleteTarget.id)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>{s.label}</option>
+                    ))}
+                </select>
+              </>
+            ) : (
+              <p>This stage is empty. Deleting it only removes the column.</p>
+            )}
+            {deleteTarget.id === "new" && (
+              <p className="confirm-error">
+                Heads-up: new leads arrive into “New”. Without that column they will land in an
+                “Unknown stage” column until you add “New” back.
+              </p>
+            )}
+            {error && <p className="confirm-error">{error}</p>}
+            <div className="confirm-actions">
+              <button className="btn" onClick={() => setDeleteTarget(null)} disabled={busy}>Cancel</button>
+              <button className="btn btn-danger-solid" onClick={confirmDelete} disabled={busy}>
+                {busy ? "Deleting…" : "Delete stage"}
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -97,39 +290,55 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
     }
   }
 
-  // Add-a-stage dialog (the tenant's list is stored on the tenant doc).
-  const [showAddStage, setShowAddStage] = useState(false);
-  const [newStageName, setNewStageName] = useState("");
-  const [addError, setAddError] = useState("");
-  const [addingStage, setAddingStage] = useState(false);
+  const [showManager, setShowManager] = useState(false);
 
-  function openAddStage() {
-    setNewStageName("");
-    setAddError("");
-    setShowAddStage(true);
-  }
+  // Leads whose stage is not in the tenant's list (e.g. the stage was
+  // removed elsewhere) still get a column — a lead must never disappear.
+  const knownIds = new Set(stages.map((s) => s.id));
+  const orphanStages = [...new Set(leads.map((l) => l.stage).filter((id) => id && !knownIds.has(id)))];
 
-  async function submitAddStage(e) {
-    e.preventDefault();
-    const label = newStageName.trim();
-    if (!label) {
-      setAddError("Enter a stage name.");
-      return;
-    }
-    if (stages.some((s) => s.label.toLowerCase() === label.toLowerCase())) {
-      setAddError("A stage with that name already exists.");
-      return;
-    }
-    setAddingStage(true);
-    try {
-      await saveTenantStages(tenantId, [...stages, { id: makeStageId(label, stages), label }]);
-      setShowAddStage(false);
-    } catch (err) {
-      console.error("add stage failed", err);
-      setAddError("Could not save the stage. Please try again.");
-    } finally {
-      setAddingStage(false);
-    }
+  function renderColumn(stage, label, isOrphan) {
+    const inStage = leads.filter((l) => l.stage === stage.id);
+    const isDropTarget = !isOrphan && dragLead && dragOverStage === stage.id && dragLead.stage !== stage.id;
+    return (
+      <section
+        className={`board-col${stage.id === activeMobileStage ? " board-col-active" : ""}${isDropTarget ? " board-col-drop" : ""}`}
+        key={stage.id}
+        onDragOver={(e) => {
+          if (!dragLead || isOrphan) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          setDragOverStage(stage.id);
+        }}
+        onDragLeave={() => {
+          if (dragOverStage === stage.id) setDragOverStage(null);
+        }}
+        onDrop={isOrphan ? undefined : (e) => handleDrop(e, stage)}
+      >
+        <header className="board-col-head">
+          {label} <span className="count">{inStage.length}</span>
+        </header>
+        <div className="board-col-body">
+          {inStage.map((lead) => (
+            <LeadCard
+              key={lead.id}
+              lead={lead}
+              tenantId={tenantId}
+              actorName={actorName}
+              onOpen={onOpen}
+              stages={stages}
+              dragging={Boolean(dragLead && dragLead.id === lead.id)}
+              onDragBegin={setDragLead}
+              onDragFinish={() => {
+                setDragLead(null);
+                setDragOverStage(null);
+              }}
+            />
+          ))}
+          {inStage.length === 0 && <div className="board-empty">No leads</div>}
+        </div>
+      </section>
+    );
   }
 
   return (
@@ -149,85 +358,27 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
             </button>
           );
         })}
-        <button className="board-chip board-chip-add" onClick={openAddStage} aria-label="Add stage">
-          +
+        <button className="board-chip board-chip-add" onClick={() => setShowManager(true)} aria-label="Manage stages">
+          ⚙
         </button>
       </div>
       <div className="board">
-        {stages.map((stage) => {
-          const inStage = leads.filter((l) => l.stage === stage.id);
-          const isDropTarget = dragLead && dragOverStage === stage.id && dragLead.stage !== stage.id;
-          return (
-            <section
-              className={`board-col${stage.id === activeMobileStage ? " board-col-active" : ""}${isDropTarget ? " board-col-drop" : ""}`}
-              key={stage.id}
-              onDragOver={(e) => {
-                if (!dragLead) return;
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                setDragOverStage(stage.id);
-              }}
-              onDragLeave={() => {
-                if (dragOverStage === stage.id) setDragOverStage(null);
-              }}
-              onDrop={(e) => handleDrop(e, stage)}
-            >
-              <header className="board-col-head">
-                {stage.label} <span className="count">{inStage.length}</span>
-              </header>
-              <div className="board-col-body">
-                {inStage.map((lead) => (
-                  <LeadCard
-                    key={lead.id}
-                    lead={lead}
-                    tenantId={tenantId}
-                    actorName={actorName}
-                    onOpen={onOpen}
-                    stages={stages}
-                    dragging={Boolean(dragLead && dragLead.id === lead.id)}
-                    onDragBegin={setDragLead}
-                    onDragFinish={() => {
-                      setDragLead(null);
-                      setDragOverStage(null);
-                    }}
-                  />
-                ))}
-                {inStage.length === 0 && <div className="board-empty">No leads</div>}
-              </div>
-            </section>
-          );
-        })}
+        {stages.map((stage) => renderColumn(stage, stage.label, false))}
+        {orphanStages.map((id) => renderColumn({ id }, `Unknown stage (${id})`, true))}
         <section className="board-col board-add-col">
-          <button className="board-add-btn" onClick={openAddStage}>
-            + Add stage
+          <button className="board-add-btn" onClick={() => setShowManager(true)}>
+            ⚙ Stages
           </button>
         </section>
       </div>
 
-      {showAddStage && (
-        <div className="confirm-overlay" onClick={() => !addingStage && setShowAddStage(false)}>
-          <div className="confirm-card" onClick={(e) => e.stopPropagation()}>
-            <h3>New stage</h3>
-            <form onSubmit={submitAddStage}>
-              <p>Add a new column to your pipeline. It appears on the board right away and leads can be moved into it.</p>
-              <input
-                autoFocus
-                placeholder="Stage name — e.g. Follow-up"
-                value={newStageName}
-                onChange={(e) => setNewStageName(e.target.value)}
-              />
-              {addError && <p className="confirm-error">{addError}</p>}
-              <div className="confirm-actions">
-                <button type="button" className="btn" onClick={() => setShowAddStage(false)} disabled={addingStage}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={addingStage}>
-                  {addingStage ? "Adding…" : "Add stage"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {showManager && (
+        <StageManager
+          tenantId={tenantId}
+          stages={stages}
+          leads={leads}
+          onClose={() => setShowManager(false)}
+        />
       )}
     </div>
   );

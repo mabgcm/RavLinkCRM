@@ -262,6 +262,9 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                 value={lead.stage}
                 onChange={(e) => moveStage(tenantId, lead, e.target.value, actorName)}
               >
+                {!stages.some((s) => s.id === lead.stage) && (
+                  <option value={lead.stage}>{lead.stage}</option>
+                )}
                 {stages.map((s) => (
                   <option key={s.id} value={s.id}>{s.label}</option>
                 ))}

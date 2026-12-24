@@ -151,6 +151,20 @@ label.checkbox input { width: auto; }
   white-space: pre-wrap; word-break: break-word; margin-top: 8px; font-size: 14px;
   background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
 }
+
+/* ------------------------------------------------------- stage manager */
+.stage-manager { max-width: 560px; }
+.stage-manager select { margin-bottom: 14px; }
+.stage-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+.stage-row { display: flex; align-items: center; gap: 6px; }
+.stage-row input { flex: 1; }
+.stage-count {
+  min-width: 26px; text-align: center; color: var(--muted); font-size: 13px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 1px 6px;
+}
+.stage-add-form { display: flex; gap: 6px; align-items: stretch; }
+.confirm-card .stage-add-form input { flex: 1; margin-bottom: 0; }
+.confirm-card .stage-add-form select { width: auto; margin-bottom: 0; }
 .lead-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .lead-card-biz { color: var(--muted); font-size: 13px; }
 .lead-card-meta { color: var(--muted); font-size: 12.5px; margin-top: 2px; }

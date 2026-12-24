@@ -4,6 +4,7 @@ import {
   addDoc,
   updateDoc,
   deleteDoc,
+  writeBatch,
   query,
   where,
   orderBy,
@@ -191,6 +192,24 @@ export function subscribeTenantStages(tenantId, onData, onError) {
 /** Save the tenant's full stage list. Rules allow members to update ONLY this field. */
 export async function saveTenantStages(tenantId, stages) {
   await updateDoc(doc(db, "tenants", tenantId), { stages });
+}
+
+/**
+ * Move every lead in one stage to another stage (used when a stage is
+ * deleted). Batched stage-only updates — no per-lead activity entries,
+ * this is housekeeping, not a pipeline event.
+ */
+export async function reassignStageLeads(tenantId, fromStage, toStage) {
+  const snap = await getDocs(
+    query(leadsCollection(tenantId), where("stage", "==", fromStage))
+  );
+  if (snap.empty) return 0;
+  const batch = writeBatch(db);
+  snap.docs.forEach((d) => {
+    batch.update(d.ref, { stage: toStage, updatedAt: serverTimestamp() });
+  });
+  await batch.commit();
+  return snap.size;
 }
 
 export async function moveStage(tenantId, lead, stage, actorName) {
