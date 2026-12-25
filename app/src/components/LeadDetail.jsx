@@ -10,6 +10,7 @@ import {
 import { useLang, labelOr, LANGUAGES } from "../lib/i18n";
 import { translateReason } from "../lib/reasonI18n";
 import { translateSummary, translateNextStep } from "../lib/summaryI18n";
+import { shouldAutoTranslateSummary, shouldAutoTranslateLeadSummary } from "../lib/callSummaryI18n";
 import Avatar from "./Avatar";
 
 function Row({ label, children }) {
@@ -267,6 +268,68 @@ function SourceContent({ tenantId, content }) {
   );
 }
 
+/**
+ * An AI-generated call summary, auto-translated into the panel language
+ * through the translateContent function. The original shows while the
+ * translation loads and whenever it fails; once translated, a small
+ * toggle switches between the translation and the original (same chrome
+ * as the transcript threads). Stored data is never modified — the
+ * translation lives in this component's state, keyed by language + text
+ * so a language switch re-fetches and a stale translation never shows.
+ */
+function AutoTranslatedText({ tenantId, text }) {
+  const { t, lang } = useLang();
+  const [fetched, setFetched] = useState({ key: "", translated: null });
+  const [showing, setShowing] = useState(true);
+
+  useEffect(() => {
+    setShowing(true);
+    if (!text || lang === "en") return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { status, body } = await fetchTranslations(tenantId, [text], lang);
+        if (cancelled) return;
+        if (status === 200 && body && Array.isArray(body.translations) && body.translations[0]) {
+          setFetched({ key: `${lang}\n${text}`, translated: body.translations[0] });
+        }
+      } catch {
+        // Translation failed — the original stays on screen, no toggle.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [tenantId, text, lang]);
+
+  const translated = fetched.key === `${lang}\n${text}` ? fetched.translated : null;
+  if (!translated) return <>{text}</>;
+  return (
+    <div>
+      <div>{showing ? translated : text}</div>
+      <div className="translate-bar">
+        <button type="button" className="btn btn-small" onClick={() => setShowing(!showing)}>
+          {showing ? t("tx.showOriginal") : t("tx.showTranslation")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One stored summary, rendered in the panel language by the first rule
+ * that applies: (1) a known system/bot template → the offline pattern
+ * translation (summaryI18n); (2) an AI call summary → auto-translation
+ * (callSummaryI18n + AutoTranslatedText); (3) anything else is user /
+ * conversation data and renders exactly as stored.
+ */
+function SummaryBody({ tenantId, text, patternText, autoEligible }) {
+  if (!text) return null;
+  if (patternText && patternText !== text) return <>{patternText}</>;
+  if (autoEligible) return <AutoTranslatedText tenantId={tenantId} text={text} />;
+  return <>{text}</>;
+}
+
 /** Match a timeline activity to its call record (by conversation id, else by transcript link). */
 function findCall(activity, calls) {  if (activity.elevenLabsConversationId) {
     return calls.find((c) => c.elevenLabsConversationId === activity.elevenLabsConversationId) || null;
@@ -453,7 +516,16 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                 ))}
               </select>
             </Row>
-            <Row label={t("detail.summary")}>{lead.summary}</Row>
+            <Row label={t("detail.summary")}>
+              {lead.summary ? (
+                <SummaryBody
+                  tenantId={tenantId}
+                  text={lead.summary}
+                  patternText={showSummary(lead.summary)}
+                  autoEligible={shouldAutoTranslateLeadSummary(lead, calls, lang)}
+                />
+              ) : null}
+            </Row>
             <Row label={t("detail.nextStep")}>
               <span className="inline-edit">
                 <input
@@ -532,7 +604,14 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                     <span>{fmtDateTime(a.createdAt, lang)}</span>
                     <span>{actorLabel(a.actor)}</span>
                   </div>
-                  <div>{showSummary(a.summary)}</div>
+                  <div>
+                    <SummaryBody
+                      tenantId={tenantId}
+                      text={a.summary}
+                      patternText={showSummary(a.summary)}
+                      autoEligible={shouldAutoTranslateSummary(a, lang)}
+                    />
+                  </div>
                   {a.scoreReason && <div className="timeline-sub">{showReason(a.scoreReason)}</div>}
                   {convId && (
                     <CallTranscript

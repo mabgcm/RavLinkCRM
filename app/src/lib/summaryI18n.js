@@ -17,6 +17,15 @@
  *      the sentinel "a user" when no name was available)
  *   4. `Stage moved to {stageId}.`
  *   5. `Marked as opted out. No further outreach.`
+ *   6. `WhatsApp handoff: {intent} {detail}`          (WhatsApp bot)
+ *   7. `WhatsApp consultation booked. Problem: {problem}. Preferred:
+ *      {preferred}. Alternative: {alternative}`       (WhatsApp bot)
+ *
+ * Patterns 6–7 are the Rav Link WhatsApp bot's fixed English templates
+ * (ravlink-whatsapp-bot/bot/poll.py crm_intake.send calls). Only the
+ * template skeleton translates — the interpolated segments are the
+ * customer's own words (their stated problem, their preferred times)
+ * and pass through verbatim as data.
  *
  * {source} is a channel id (voice/whatsapp/site/email) resolved through
  * helpers.sourceLabel; {stageId} resolves through helpers.stageLabel
@@ -35,6 +44,9 @@ const RE_DEDUP = /^New (.+) interaction from an existing contact \(dedup match\)
 const RE_MANUAL = /^Lead entered manually by (.+)\.$/;
 const RE_STAGE_MOVED = /^Stage moved to (.+)\.$/;
 const OPT_OUT_EN = "Marked as opted out. No further outreach.";
+const RE_WA_HANDOFF = /^WhatsApp handoff: (.*)$/s;
+const RE_WA_BOOKED =
+  /^WhatsApp consultation booked\. Problem: (.*?)\. Preferred: (.*?)\. Alternative: (.*)$/s;
 
 // The stored English next-step defaults (exact strings).
 const NEXT_STEP_A = "Call back within 15 min (business hours)";
@@ -49,6 +61,9 @@ const PACKS = {
     enteredManually: (actor) => `Lead, ${actor} tarafından manuel olarak girildi.`,
     stageMoved: (stage) => `Aşama değiştirildi: ${stage}.`,
     optedOut: "İletişim dışı olarak işaretlendi. Bir daha ulaşılmayacak.",
+    whatsappHandoff: (rest) => `WhatsApp yönlendirmesi: ${rest}`,
+    whatsappBooked: (problem, preferred, alternative) =>
+      `WhatsApp görüşmesi ayarlandı. Sorun: ${problem}. Tercih edilen: ${preferred}. Alternatif: ${alternative}`,
     aUser: "bir kullanıcı",
     nextSteps: {
       [NEXT_STEP_A]: "15 dk içinde geri ara (mesai saatleri)",
@@ -64,6 +79,9 @@ const PACKS = {
     enteredManually: (actor) => `Lead ingresado manualmente por ${actor}.`,
     stageMoved: (stage) => `Etapa cambiada a ${stage}.`,
     optedOut: "Marcado como excluido. No se volverá a contactar.",
+    whatsappHandoff: (rest) => `Derivación de WhatsApp: ${rest}`,
+    whatsappBooked: (problem, preferred, alternative) =>
+      `Consulta de WhatsApp reservada. Problema: ${problem}. Preferido: ${preferred}. Alternativa: ${alternative}`,
     aUser: "un usuario",
     nextSteps: {
       [NEXT_STEP_A]: "Devolver la llamada en 15 min (horario laboral)",
@@ -79,6 +97,9 @@ const PACKS = {
     enteredManually: (actor) => `Lead saisi manuellement par ${actor}.`,
     stageMoved: (stage) => `Étape déplacée vers ${stage}.`,
     optedOut: "Marqué comme désinscrit. Aucune autre relance.",
+    whatsappHandoff: (rest) => `Transfert WhatsApp : ${rest}`,
+    whatsappBooked: (problem, preferred, alternative) =>
+      `Consultation WhatsApp réservée. Problème : ${problem}. Préféré : ${preferred}. Alternative : ${alternative}`,
     aUser: "un utilisateur",
     nextSteps: {
       [NEXT_STEP_A]: "Rappeler dans les 15 min (heures ouvrables)",
@@ -94,6 +115,9 @@ const PACKS = {
     enteredManually: (actor) => `Lead inserido manualmente por ${actor}.`,
     stageMoved: (stage) => `Etapa movida para ${stage}.`,
     optedOut: "Marcado como opt-out. Nenhum contato futuro.",
+    whatsappHandoff: (rest) => `Encaminhamento do WhatsApp: ${rest}`,
+    whatsappBooked: (problem, preferred, alternative) =>
+      `Consulta pelo WhatsApp agendada. Problema: ${problem}. Preferido: ${preferred}. Alternativa: ${alternative}`,
     aUser: "um usuário",
     nextSteps: {
       [NEXT_STEP_A]: "Retornar a ligação em 15 min (horário comercial)",
@@ -109,6 +133,9 @@ const PACKS = {
     enteredManually: (actor) => `تم إدخال العميل المحتمل يدويًا بواسطة ${actor}.`,
     stageMoved: (stage) => `تم نقل المرحلة إلى ${stage}.`,
     optedOut: "تم وضع علامة إلغاء الاشتراك. لن يتم التواصل مجددًا.",
+    whatsappHandoff: (rest) => `تحويل واتساب: ${rest}`,
+    whatsappBooked: (problem, preferred, alternative) =>
+      `تم حجز استشارة واتساب. المشكلة: ${problem}. المفضل: ${preferred}. البديل: ${alternative}`,
     aUser: "مستخدم",
     nextSteps: {
       [NEXT_STEP_A]: "معاودة الاتصال خلال 15 دقيقة (ساعات العمل)",
@@ -124,6 +151,9 @@ const PACKS = {
     enteredManually: (actor) => `Лид добавлен вручную: ${actor}.`,
     stageMoved: (stage) => `Этап изменён на «${stage}».`,
     optedOut: "Отмечен как отказавшийся от контактов. Больше не связываться.",
+    whatsappHandoff: (rest) => `Передача из WhatsApp: ${rest}`,
+    whatsappBooked: (problem, preferred, alternative) =>
+      `Консультация WhatsApp забронирована. Проблема: ${problem}. Предпочтительно: ${preferred}. Альтернатива: ${alternative}`,
     aUser: "пользователь",
     nextSteps: {
       [NEXT_STEP_A]: "Перезвонить в течение 15 мин (в рабочее время)",
@@ -138,6 +168,9 @@ const PACKS = {
     enteredManually: (actor) => `由${actor}手动录入的线索。`,
     stageMoved: (stage) => `阶段已移至${stage}。`,
     optedOut: "已标记为拒绝联系。不再跟进。",
+    whatsappHandoff: (rest) => `WhatsApp转接：${rest}`,
+    whatsappBooked: (problem, preferred, alternative) =>
+      `已预约WhatsApp咨询。问题：${problem}。首选：${preferred}。备选：${alternative}`,
     aUser: "一位用户",
     nextSteps: {
       [NEXT_STEP_A]: "15分钟内回电（工作时间）",
@@ -194,6 +227,12 @@ export function translateSummary(summary, lang, helpers = {}) {
 
   m = summary.match(RE_STAGE_MOVED);
   if (m) return pack.stageMoved(resolveStage(helpers, m[1]));
+
+  m = summary.match(RE_WA_HANDOFF);
+  if (m) return pack.whatsappHandoff(m[1]);
+
+  m = summary.match(RE_WA_BOOKED);
+  if (m) return pack.whatsappBooked(m[1], m[2], m[3]);
 
   return summary;
 }

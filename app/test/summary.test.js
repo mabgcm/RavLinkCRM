@@ -182,6 +182,53 @@ test("zh: created-from and the 'a user' sentinel", () => {
   );
 });
 
+test("pattern 6: WhatsApp handoff — skeleton translates, customer words pass through", () => {
+  assert.equal(
+    translateSummary("WhatsApp handoff: pricing wants a callback", "tr", helpers),
+    "WhatsApp yönlendirmesi: pricing wants a callback"
+  );
+  assert.equal(
+    translateSummary("WhatsApp handoff: pricing wants a callback", "es", helpers),
+    "Derivación de WhatsApp: pricing wants a callback"
+  );
+});
+
+test("pattern 7: WhatsApp consultation booked — skeleton translates, segments pass through", () => {
+  const stored =
+    "WhatsApp consultation booked. Problem: Leaky basement. Preferred: Tuesday 10:00. Alternative: Wednesday 14:00";
+  assert.equal(
+    translateSummary(stored, "tr", helpers),
+    "WhatsApp görüşmesi ayarlandı. Sorun: Leaky basement. Tercih edilen: Tuesday 10:00. Alternatif: Wednesday 14:00"
+  );
+  assert.equal(
+    translateSummary(stored, "fr", helpers),
+    "Consultation WhatsApp réservée. Problème : Leaky basement. Préféré : Tuesday 10:00. Alternative : Wednesday 14:00"
+  );
+});
+
+test("patterns 6-7: every non-English pack translates the skeletons", () => {
+  for (const lang of ["tr", "es", "fr", "pt", "ar", "ru", "zh"]) {
+    const handoff = translateSummary("WhatsApp handoff: pricing wants a callback", lang, helpers);
+    assert.notEqual(handoff, "WhatsApp handoff: pricing wants a callback", `${lang} handoff`);
+    assert.ok(handoff.includes("pricing wants a callback"), `${lang} handoff keeps the data`);
+    const booked = translateSummary(
+      "WhatsApp consultation booked. Problem: Leaky basement. Preferred: Tuesday 10:00. Alternative: Wednesday 14:00",
+      lang,
+      helpers
+    );
+    assert.ok(booked.includes("Leaky basement"), `${lang} booked keeps the problem`);
+    assert.ok(booked.includes("Tuesday 10:00"), `${lang} booked keeps the preferred time`);
+    assert.ok(booked.includes("Wednesday 14:00"), `${lang} booked keeps the alternative time`);
+  }
+});
+
+test("patterns 6-7: English panel returns them unchanged", () => {
+  assert.equal(
+    translateSummary("WhatsApp handoff: pricing wants a callback", "en", helpers),
+    "WhatsApp handoff: pricing wants a callback"
+  );
+});
+
 test("every non-English pack covers the opt-out summary and next-step defaults", () => {
   for (const lang of ["tr", "es", "fr", "pt", "ar", "ru", "zh"]) {
     const optOut = translateSummary("Marked as opted out. No further outreach.", lang, helpers);
