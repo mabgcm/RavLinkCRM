@@ -28,7 +28,13 @@ const { getFirestore } = require("firebase-admin/firestore");
 const { processIntake } = require("./lib/intake");
 const { cleanTranscriptTurns } = require("./lib/transcript");
 const { cleanTranslateRequest } = require("./lib/translate");
-const { webhookSecretFor, verifyRequestSignature } = require("./lib/elevenlabs");
+const {
+  webhookSecretFor,
+  verifyRequestSignature,
+  mapElevenLabs,
+  enrichVoiceIntake,
+  analysisKeyNames,
+} = require("./lib/elevenlabs");
 const { Translate } = require("@google-cloud/translate").v2;
 
 admin.initializeApp();
@@ -88,49 +94,6 @@ async function handleIntake(req, res, source, data, opts) {
   }
 }
 
-/** ElevenLabs wraps collected values as { value, rationale } — unwrap. */
-function dcValue(v) {
-  if (v && typeof v === "object" && "value" in v) return v.value;
-  return v;
-}
-
-function mapElevenLabs(body) {
-  const d = body.data || body;
-  const md = d.metadata || {};
-  const phoneCall = md.phone_call || {};
-  const analysis = d.analysis || {};
-  const dc = analysis.data_collection_results || {};
-  const pick = (...vals) => vals.find((v) => v !== undefined && v !== null && v !== "");
-
-  const conversationId = pick(d.conversation_id, body.conversationId);
-  return {
-    phone: pick(phoneCall.external_number, phoneCall.from_number, body.phone),
-    name: pick(dcValue(dc.caller_name), dcValue(dc.name), body.name),
-    businessName: pick(dcValue(dc.business_name), body.businessName),
-    email: pick(dcValue(dc.email), body.email),
-    area: pick(dcValue(dc.area), dcValue(dc.city), body.area),
-    service: pick(dcValue(dc.service), body.service),
-    timing: pick(dcValue(dc.timing), body.timing),
-    decisionMaker: pick(dcValue(dc.decision_maker), body.decisionMaker),
-    budgetSignal: pick(dcValue(dc.budget_signal), body.budgetSignal),
-    summary: pick(analysis.transcript_summary, analysis.call_summary, body.summary),
-    language: pick(dcValue(dc.language), body.language),
-    urgency: body.urgency,
-    complaint: Boolean(dcValue(dc.complaint) || body.complaint),
-    elevenLabsConversationId: conversationId || "",
-    durationSec: typeof md.call_duration_secs === "number" ? md.call_duration_secs : undefined,
-    // Owner request 2026-12-23: the cleaned transcript turns ARE passed
-    // through and stored on the call record (see lib/intake.js callRecord)
-    // so the panel can render the conversation natively.
-    transcriptTurns: cleanTranscriptTurns(d.transcript),
-    // No ElevenLabs page URL is stored: their conversation-page URL format
-    // died (links land on a "Page not found" page — verified 2026-12-23),
-    // and the panel renders transcripts natively from the stored turns /
-    // the getTranscript function, keyed by elevenLabsConversationId.
-    transcriptUrl: "",
-  };
-}
-
 function mapWhatsApp(body) {
   return {
     name: body.name,
@@ -154,14 +117,26 @@ function mapWhatsApp(body) {
   };
 }
 
-exports.elevenLabsWebhook = onRequest({ region: REGION }, (req, res) => {
+exports.elevenLabsWebhook = onRequest({ region: REGION }, async (req, res) => {
   // Once an ElevenLabs HMAC secret is configured FOR THIS TENANT, only
   // requests signed with that tenant's secret pass as pre-authorized.
   const tenantId = tenantOf(req);
   const preAuthorized = webhookSecretFor(tenantId)
     ? verifyElevenLabsSignature(req, tenantId)
     : false;
-  handleIntake(req, res, "voice", mapElevenLabs(req.body || {}), { preAuthorized });
+  const body = req.body || {};
+  // Keys-only diagnostics (key NAMES, never values): a real call on
+  // 2026-12-25 arrived with transcript_summary but no usable
+  // data_collection_results — these two lines show exactly what the next
+  // webhook payload actually carries.
+  const keys = analysisKeyNames(body);
+  console.log(`[elevenlabs] webhook analysis keys: ${keys.analysis.join(", ") || "(none)"}`);
+  console.log(`[elevenlabs] webhook data_collection_results keys: ${keys.dataCollection.join(", ") || "(none)"}`);
+  // When the webhook mapping comes back without the collected identity
+  // fields, enrich from the conversation API before intake (webhook
+  // values win; any failure leaves the mapped intake untouched).
+  const mapped = await enrichVoiceIntake(mapElevenLabs(body));
+  handleIntake(req, res, "voice", mapped, { preAuthorized });
 });
 
 exports.whatsappIntake = onRequest({ region: REGION }, (req, res) =>

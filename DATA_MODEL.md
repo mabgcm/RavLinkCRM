@@ -128,6 +128,16 @@ token, the function checks `users/{uid}.tenantId`, verifies a `calls` doc with t
 conversation from the ElevenLabs API (`ELEVENLABS_API_KEY`; when unset it returns
 `501 { error: "not_configured" }` and the panel offers the ElevenLabs link instead).
 
+Voice intake enrichment (2026-12-25): a post-call webhook payload can arrive with
+`analysis.transcript_summary` but no usable `analysis.data_collection_results` (verified
+on a real call — the lead was created "Unnamed" with name/business/email empty while the
+conversation record held them all). When the mapped intake has name, businessName AND
+email all empty and a conversation id is present, `elevenLabsWebhook` fetches the
+conversation from the ElevenLabs API (`ELEVENLABS_API_KEY`) and fills ONLY the fields
+the webhook left empty — webhook values always win, and any fetch failure leaves the
+intake untouched. `decision_maker` is normalized to a boolean ("yes"/true → true,
+"no"/false → false) in both the webhook mapping and the enrichment path.
+
 ## `tenants/{tenantId}/channelLogs/{logId}`
 
 Where C-score contacts live. They **never** become leads.
