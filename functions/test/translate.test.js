@@ -10,8 +10,17 @@ test("cleanTranslateRequest: accepts a valid request", () => {
   assert.deepEqual(r, { texts: ["Hello", "Good morning"], targetLang: "tr" });
 });
 
+test("cleanTranslateRequest: accepts every panel language", () => {
+  for (const targetLang of ["en", "tr", "es", "fr", "pt", "ar", "ru", "zh"]) {
+    const r = cleanTranslateRequest({ texts: ["x"], targetLang });
+    assert.equal(r.error, undefined, `expected ${targetLang} to be accepted`);
+    assert.equal(r.targetLang, targetLang);
+  }
+});
+
 test("cleanTranslateRequest: rejects bad target languages", () => {
-  assert.equal(cleanTranslateRequest({ texts: ["x"], targetLang: "fr" }).error, "invalid_target_lang");
+  assert.equal(cleanTranslateRequest({ texts: ["x"], targetLang: "de" }).error, "invalid_target_lang");
+  assert.equal(cleanTranslateRequest({ texts: ["x"], targetLang: "EN" }).error, "invalid_target_lang");
   assert.equal(cleanTranslateRequest({ texts: ["x"] }).error, "invalid_target_lang");
 });
 

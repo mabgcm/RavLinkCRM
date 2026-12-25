@@ -504,3 +504,20 @@ label.checkbox input { width: auto; }
   .form-actions { flex-wrap: wrap; }
   .form-actions .btn { flex: 1 1 auto; }
 }
+
+/* ------------------------------------------------------------- RTL (ar) */
+/* App.jsx sets dir="rtl" on <html> when the panel language is Arabic.
+   Flex/grid layouts mirror automatically under dir=rtl; only physical
+   properties that do NOT flip on their own are overridden here.
+   Full RTL polish (icon mirroring, chart direction, …) is a follow-up. */
+[dir="rtl"] .side-nav button,
+[dir="rtl"] .lead-table th,
+[dir="rtl"] .lead-table td { text-align: right; }
+[dir="rtl"] .timeline-list li {
+  border-left: 0; border-right: 2px solid var(--border);
+  padding-left: 0; padding-right: 16px; margin-left: 0; margin-right: 5px;
+}
+[dir="rtl"] .timeline-list li::before { left: auto; right: -6px; }
+[dir="rtl"] .timeline-list li.timeline-empty { margin-right: 0; padding-right: 0; }
+[dir="rtl"] .detail-panel { box-shadow: 16px 0 44px rgba(11, 18, 38, 0.28); }
+[dir="rtl"] .optout-tag { margin-left: 0; margin-right: 8px; }

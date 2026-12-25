@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { STAGES, DEFAULT_SCORING, makeStageId, serviceLabel, sourceLabel, stageColor } from "../lib/constants";
 import { leadAge, moveStage, saveTenantStages, saveTenantScoring, reassignStageLeads } from "../lib/leads";
 import { useLang, labelOr } from "../lib/i18n";
+import { translateNextStep } from "../lib/summaryI18n";
 import Avatar from "./Avatar";
 
 function ScoreBadge({ score }) {
@@ -50,7 +51,7 @@ export function LeadCard({ lead, tenantId, actorName, onOpen, stages, dragging, 
       <div className="lead-card-meta">
         {labelOr(t, `service.${lead.service}`, serviceLabel(lead.service))} · {lead.area || "—"}
       </div>
-      {lead.nextStep && <div className="lead-card-next">→ {t("card.next")} {lead.nextStep}</div>}
+      {lead.nextStep && <div className="lead-card-next">→ {t("card.next")} {translateNextStep(lead.nextStep, lang)}</div>}
       <div className="lead-card-foot">
         <span className="source-chip">{labelOr(t, `source.${lead.source}`, sourceLabel(lead.source))}</span>
         <span className="lead-card-age">{leadAge(lead.createdAt, lang)}</span>

@@ -267,7 +267,7 @@ exports.getTranscript = onRequest({ region: REGION, cors: true }, async (req, re
 });
 
 /**
- * POST /translateContent  { tenant?, texts: string[], targetLang: "en"|"tr" }
+ * POST /translateContent  { tenant?, texts: string[], targetLang: <panel language> }
  *
  * Panel feature: translate a call transcript / WhatsApp thread into the
  * signed-in user's CRM language. Auth is a Firebase ID token (like

@@ -1,0 +1,202 @@
+/**
+ * Unit tests for the activity-summary / next-step translator
+ * (app/src/lib/summaryI18n.js). Run with plain node:  node --test test/
+ * (from app/) — no deps needed.
+ *
+ * The English inputs are the exact strings functions/lib/intake.js and
+ * app/src/lib/leads.js store; if those templates change, these tests
+ * must change with them.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { translateSummary, translateNextStep } from "../src/lib/summaryI18n.js";
+
+// Stubs of the panel's label resolvers: known ids get a Turkish label,
+// anything else comes back unchanged (tenant data / unknown ids).
+const SOURCE_LABELS_TR = { voice: "Telefon (Yapay Zeka)", whatsapp: "WhatsApp", site: "Web Sitesi" };
+const STAGE_LABELS_TR = { appointment: "Randevu Alındı", contacted: "İletişim Kuruldu" };
+const helpers = {
+  sourceLabel: (id) => SOURCE_LABELS_TR[id] || id,
+  stageLabel: (id) => STAGE_LABELS_TR[id] || id,
+};
+
+test("pattern 1: 'Lead created from {source}.' resolves the source label", () => {
+  assert.equal(
+    translateSummary("Lead created from voice.", "tr", helpers),
+    "Lead Telefon (Yapay Zeka) kanalından oluşturuldu."
+  );
+  assert.equal(
+    translateSummary("Lead created from whatsapp.", "tr", helpers),
+    "Lead WhatsApp kanalından oluşturuldu."
+  );
+});
+
+test("pattern 2: dedup interaction resolves the source label", () => {
+  assert.equal(
+    translateSummary("New site interaction from an existing contact (dedup match).", "tr", helpers),
+    "Mevcut kişiden yeni bir Web Sitesi etkileşimi (yinelenen eşleşmesi)."
+  );
+});
+
+test("pattern 3: manual entry keeps a display-name actor as data", () => {
+  assert.equal(
+    translateSummary("Lead entered manually by Matt.", "tr", helpers),
+    "Lead, Matt tarafından manuel olarak girildi."
+  );
+});
+
+test("pattern 3: the 'a user' sentinel is system text and translates", () => {
+  assert.equal(
+    translateSummary("Lead entered manually by a user.", "tr", helpers),
+    "Lead, bir kullanıcı tarafından manuel olarak girildi."
+  );
+});
+
+test("pattern 4: 'Stage moved to {stageId}.' resolves the tenant stage label", () => {
+  assert.equal(
+    translateSummary("Stage moved to appointment.", "tr", helpers),
+    "Aşama değiştirildi: Randevu Alındı."
+  );
+});
+
+test("pattern 4: an unknown stage id passes through as data", () => {
+  assert.equal(
+    translateSummary("Stage moved to follow-up-later.", "tr", helpers),
+    "Aşama değiştirildi: follow-up-later."
+  );
+});
+
+test("pattern 5: opt-out summary", () => {
+  assert.equal(
+    translateSummary("Marked as opted out. No further outreach.", "tr", helpers),
+    "İletişim dışı olarak işaretlendi. Bir daha ulaşılmayacak."
+  );
+});
+
+test("free-text summaries pass through unchanged (user / conversation content)", () => {
+  const note = "Called twice, very keen — follow up Friday";
+  assert.equal(translateSummary(note, "tr", helpers), note);
+  const callSummary = "Caller wants a quote for a kitchen reno in Barrie.";
+  assert.equal(translateSummary(callSummary, "tr", helpers), callSummary);
+});
+
+test("missing helpers fall back to the raw ids", () => {
+  assert.equal(
+    translateSummary("Lead created from voice.", "tr"),
+    "Lead voice kanalından oluşturuldu."
+  );
+  assert.equal(
+    translateSummary("Stage moved to appointment.", "tr", {}),
+    "Aşama değiştirildi: appointment."
+  );
+});
+
+test("next steps: the stored defaults translate", () => {
+  assert.equal(
+    translateNextStep("Call back within 15 min (business hours)", "tr"),
+    "15 dk içinde geri ara (mesai saatleri)"
+  );
+  assert.equal(
+    translateNextStep("First contact — same business day", "tr"),
+    "İlk temas — aynı iş günü"
+  );
+  assert.equal(translateNextStep("First contact", "tr"), "İlk temas");
+});
+
+test("next steps: user-typed text passes through (exact-match only)", () => {
+  const custom = "Call back within 15 min (business hours)!!";
+  assert.equal(translateNextStep(custom, "tr"), custom);
+  assert.equal(translateNextStep("Ring Ayşe on Tuesday", "tr"), "Ring Ayşe on Tuesday");
+});
+
+test("lang 'en' returns summaries and next steps unchanged", () => {
+  assert.equal(translateSummary("Lead created from voice.", "en", helpers), "Lead created from voice.");
+  assert.equal(
+    translateSummary("Marked as opted out. No further outreach.", "en", helpers),
+    "Marked as opted out. No further outreach."
+  );
+  assert.equal(
+    translateNextStep("Call back within 15 min (business hours)", "en"),
+    "Call back within 15 min (business hours)"
+  );
+});
+
+test("empty / missing input is safe", () => {
+  assert.equal(translateSummary("", "tr", helpers), "");
+  assert.equal(translateSummary(null, "tr", helpers), "");
+  assert.equal(translateSummary(undefined, "tr", helpers), "");
+  assert.equal(translateNextStep("", "tr"), "");
+  assert.equal(translateNextStep(null, "tr"), "");
+});
+
+// ---------------------------------------------------------------------------
+// Additional languages (es/fr/pt/ar/ru/zh): exact spot checks + a sweep
+// proving every pack covers the fixed opt-out summary and the next-step
+// defaults.
+// ---------------------------------------------------------------------------
+
+test("es: created-from resolves the source label; stage move resolves the stage", () => {
+  const h = {
+    sourceLabel: (id) => ({ voice: "Teléfono (IA)" })[id] || id,
+    stageLabel: (id) => ({ appointment: "Cita reservada" })[id] || id,
+  };
+  assert.equal(
+    translateSummary("Lead created from voice.", "es", h),
+    "Lead creado desde Teléfono (IA)."
+  );
+  assert.equal(
+    translateSummary("Stage moved to appointment.", "es", h),
+    "Etapa cambiada a Cita reservada."
+  );
+});
+
+test("fr: manual entry keeps the actor name; 'a user' sentinel translates", () => {
+  assert.equal(
+    translateSummary("Lead entered manually by Matt.", "fr", helpers),
+    "Lead saisi manuellement par Matt."
+  );
+  assert.equal(
+    translateSummary("Lead entered manually by a user.", "fr", helpers),
+    "Lead saisi manuellement par un utilisateur."
+  );
+});
+
+test("ru: dedup interaction and opt-out summary", () => {
+  const h = { sourceLabel: (id) => ({ whatsapp: "WhatsApp" })[id] || id, stageLabel: (id) => id };
+  assert.equal(
+    translateSummary("New whatsapp interaction from an existing contact (dedup match).", "ru", h),
+    "Новое взаимодействие (WhatsApp) от существующего контакта (совпадение дубля)."
+  );
+  assert.equal(
+    translateSummary("Marked as opted out. No further outreach.", "ru", h),
+    "Отмечен как отказавшийся от контактов. Больше не связываться."
+  );
+});
+
+test("zh: created-from and the 'a user' sentinel", () => {
+  const h = { sourceLabel: (id) => ({ site: "网站" })[id] || id, stageLabel: (id) => id };
+  assert.equal(translateSummary("Lead created from site.", "zh", h), "线索创建自网站。");
+  assert.equal(
+    translateSummary("Lead entered manually by a user.", "zh", h),
+    "由一位用户手动录入的线索。"
+  );
+});
+
+test("every non-English pack covers the opt-out summary and next-step defaults", () => {
+  for (const lang of ["tr", "es", "fr", "pt", "ar", "ru", "zh"]) {
+    const optOut = translateSummary("Marked as opted out. No further outreach.", lang, helpers);
+    assert.notEqual(optOut, "Marked as opted out. No further outreach.", `${lang} opt-out summary`);
+    assert.ok(optOut.length > 0, `${lang} opt-out summary empty`);
+    for (const en of [
+      "Call back within 15 min (business hours)",
+      "First contact — same business day",
+      "First contact",
+    ]) {
+      const translated = translateNextStep(en, lang);
+      assert.notEqual(translated, en, `${lang} next step "${en}"`);
+      assert.ok(translated.length > 0, `${lang} next step "${en}" empty`);
+    }
+    // Free text still passes through in every language.
+    assert.equal(translateSummary("Ring Ayşe on Tuesday", lang, helpers), "Ring Ayşe on Tuesday");
+  }
+});

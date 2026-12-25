@@ -38,7 +38,7 @@ Firebase Auth uid → tenant membership. This doc is what `firestore.rules` chec
 | `role` | string | `owner` \| `admin` \| `member` |
 | `displayName` | string | e.g. `"Matt"`, `"Gizem"` |
 | `email` | string | Same as the Auth account |
-| `language` | string | Optional — the user's panel language: `"en"` \| `"tr"`. Absent → the panel asks once at first login (in-app dialog) and saves the choice here. This is the ONLY field a user may write on their own doc (firestore.rules: self-update with `affectedKeys` = `['language']` only); everything else on this doc is console-managed |
+| `language` | string | Optional — the user's panel language: `"en"` \| `"tr"` \| `"es"` \| `"fr"` \| `"pt"` \| `"ar"` \| `"ru"` \| `"zh"` (dictionaries in `app/src/lib/i18nData.js`, exact key parity enforced by `app/test/i18n.test.js`). Absent → the panel asks once at first login (in-app dialog) and saves the choice here. This is the ONLY field a user may write on their own doc (firestore.rules: self-update with `affectedKeys` = `['language']` only); everything else on this doc is console-managed |
 
 ## `tenants/{tenantId}/leads/{leadId}`
 
@@ -204,8 +204,31 @@ The panel can translate a call transcript or WhatsApp thread into the signed-in 
 CRM language (owner request 2026-12-24). The `translateContent` Cloud Function takes a
 Firebase ID token (same pattern as `getTranscript`), verifies the caller's
 `users/{uid}.tenantId` membership (a `tenant` in the body that disagrees → 403), and
-translates `{ texts, targetLang: "en"|"tr" }` through the Google Cloud Translation API
+translates `{ texts, targetLang }` — one of `"en" | "tr" | "es" | "fr" | "pt" | "ar" | "ru" | "zh"` (the panel languages, enforced by `functions/lib/translate.js`) — through the Google Cloud Translation API
 (v2 client, runtime project). Input is capped (max 100 texts × 4000 chars, cleaned by
 `functions/lib/translate.js`); an upstream failure returns 502 and the panel shows a
 friendly localized note. Translations are cached in panel component state only — the
 stored turns are never modified, and text content is never logged.
+
+## Stored English system strings (render-time localization)
+
+Some stored strings are system text written in English and are localized by the panel
+at render — the stored data is never rewritten (owner rule 2026-12-25: everything
+user-visible follows the selected language):
+
+- `leads.scoreReason` / activity `scoreReason` — composed by `functions/lib/scoring.js`
+  from a fixed vocabulary; pattern-translated by `app/src/lib/reasonI18n.js`.
+- Activity `summary` values that match the system templates — `` `Lead created from
+  {source}.` ``, `` `New {source} interaction from an existing contact (dedup match).` ``
+  (both `functions/lib/intake.js`), `` `Lead entered manually by {actor}.` ``,
+  `` `Stage moved to {stageId}.` ``, `"Marked as opted out. No further outreach."`
+  (all `app/src/lib/leads.js`) — pattern-translated by `app/src/lib/summaryI18n.js`.
+  Any other summary (notes, agent-written call summaries) is content and passes through.
+- `leads.nextStep` values equal to the intake defaults (`"Call back within 15 min
+  (business hours)"`, `"First contact — same business day"`, `"First contact"`) —
+  exact-match translated by `summaryI18n.translateNextStep`; user-typed next steps are
+  data and pass through.
+
+All three translators cover every panel language (en is the identity). Arabic (`ar`)
+additionally sets `dir="rtl"` on the app root; see the `[dir="rtl"]` overrides in
+`app/src/styles.css`.

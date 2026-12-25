@@ -8,6 +8,8 @@ import {
   addNote, markOptOut, moveStage, updateLead, deleteLead, fmtDateTime,
 } from "../lib/leads";
 import { useLang, labelOr, LANGUAGES } from "../lib/i18n";
+import { translateReason } from "../lib/reasonI18n";
+import { translateSummary, translateNextStep } from "../lib/summaryI18n";
 import Avatar from "./Avatar";
 
 function Row({ label, children }) {
@@ -48,6 +50,16 @@ function StageTracker({ stages, currentId, onMove }) {
       })}
     </div>
   );
+}
+
+/**
+ * Fallback label for an activity type with no dictionary entry:
+ * "some_new_type" → "Some new type" — never the raw snake_case.
+ */
+function prettifyType(type) {
+  if (!type) return "";
+  const s = String(type).replace(/_/g, " ");
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function fmtSecs(secs) {
@@ -275,10 +287,36 @@ function conversationIdOf(activity, call) {
 
 export default function LeadDetail({ lead, tenantId, actorName, onClose, stages = STAGES }) {
   const { t, lang } = useLang();
+
+  // Stored score reasons are composed server-side in English from a fixed
+  // vocabulary — translate them at display time (see lib/reasonI18n.js).
+  const reasonHelpers = {
+    serviceLabel: (seg) => labelOr(t, `service.${seg}`, serviceLabel(seg)),
+  };
+  const showReason = (reason) => translateReason(reason, lang, reasonHelpers);
+  // System summaries are stored in English — translate them at display
+  // time too (see lib/summaryI18n.js). Stage labels come from the
+  // tenant's own stage list (already localized for the defaults).
+  const summaryHelpers = {
+    sourceLabel: (seg) => labelOr(t, `source.${seg}`, sourceLabel(seg)),
+    stageLabel: (id) => {
+      const s = stages.find((x) => x.id === id);
+      return s ? s.label : labelOr(t, `stage.${id}`, id);
+    },
+  };
+  const showSummary = (summary) => translateSummary(summary, lang, summaryHelpers);
+  // Actor is a person's display name (data) except for two sentinels.
+  const actorLabel = (actor) =>
+    !actor ? "" : actor === "agent" ? t("actor.agent") : actor === "user" ? t("actor.user") : actor;
   const [activities, setActivities] = useState([]);
   const [calls, setCalls] = useState([]);
   const [note, setNote] = useState("");
   const [nextStep, setNextStep] = useState(lead.nextStep || "");
+  // Until the user actually types, the next-step input DISPLAYS the
+  // localized form of a stored English default while `nextStep` keeps
+  // the raw stored value — saving without editing never writes a
+  // translation back over the stored default.
+  const [nextStepDirty, setNextStepDirty] = useState(false);
   const [lossReason, setLossReason] = useState(lead.lossReason || "");
 
   useEffect(() => {
@@ -297,6 +335,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
 
   useEffect(() => {
     setNextStep(lead.nextStep || "");
+    setNextStepDirty(false);
     setLossReason(lead.lossReason || "");
   }, [lead.id, lead.nextStep, lead.lossReason]);
 
@@ -337,6 +376,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
 
   async function saveNextStep() {
     await updateLead(tenantId, lead.id, { nextStep });
+    setNextStepDirty(false);
   }
 
   async function saveLossReason(value) {
@@ -371,7 +411,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             <h3>{t("detail.lead")}</h3>
             <Row label={t("detail.score")}>
               <span className={`badge badge-${(lead.score || "B").toLowerCase()}`}>{lead.score || "B"}</span>{" "}
-              {lead.scoreReason}
+              {showReason(lead.scoreReason)}
             </Row>
             <Row label={t("detail.stage")}>
               <select
@@ -402,7 +442,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             <Row label={t("detail.decisionMaker")}>
               {lead.decisionMaker === true ? t("yes") : lead.decisionMaker === "access" ? t("detail.hasAccess") : lead.decisionMaker === false ? t("no") : "—"}
             </Row>
-            <Row label={t("detail.urgency")}>{lead.urgency}</Row>
+            <Row label={t("detail.urgency")}>{labelOr(t, `urgency.${lead.urgency}`, lead.urgency)}</Row>
             <Row label={t("detail.owner")}>
               <select
                 value={lead.owner || "Unassigned"}
@@ -416,7 +456,13 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             <Row label={t("detail.summary")}>{lead.summary}</Row>
             <Row label={t("detail.nextStep")}>
               <span className="inline-edit">
-                <input value={nextStep} onChange={(e) => setNextStep(e.target.value)} />
+                <input
+                  value={nextStepDirty ? nextStep : translateNextStep(nextStep, lang)}
+                  onChange={(e) => {
+                    setNextStep(e.target.value);
+                    setNextStepDirty(true);
+                  }}
+                />
                 <button className="btn btn-small" onClick={saveNextStep}>{t("save")}</button>
               </span>
             </Row>
@@ -437,11 +483,16 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             <h3>{t("detail.contactConsent")}</h3>
             <Row label={t("detail.phone")}>{lead.phone}</Row>
             <Row label={t("detail.email")}>{lead.email}</Row>
-            <Row label={t("detail.language")}>{lead.language}</Row>
-            <Row label={t("detail.consentBasis")}>{lead.consentBasis}</Row>
+            <Row label={t("detail.language")}>{labelOr(t, `leadLang.${String(lead.language || "").toUpperCase()}`, lead.language)}</Row>
+            <Row label={t("detail.consentBasis")}>{labelOr(t, `consent.${lead.consentBasis}`, lead.consentBasis)}</Row>
             <Row label={t("detail.marketingConsent")}>
               {lead.marketingConsent
-                ? t("detail.marketingYes", { date: fmtDateTime(lead.marketingConsentAt, lang), channel: lead.marketingConsentChannel || "—" })
+                ? t("detail.marketingYes", {
+                    date: fmtDateTime(lead.marketingConsentAt, lang),
+                    channel: lead.marketingConsentChannel
+                      ? labelOr(t, `source.${lead.marketingConsentChannel}`, sourceLabel(lead.marketingConsentChannel))
+                      : "—",
+                  })
                 : t("no")}
             </Row>
             <Row label={t("detail.optOut")}>
@@ -477,12 +528,12 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
               return (
                 <li key={a.id}>
                   <div className="timeline-meta">
-                    <span className="timeline-type">{a.type}</span>
+                    <span className="timeline-type">{labelOr(t, `activity.${a.type}`, prettifyType(a.type))}</span>
                     <span>{fmtDateTime(a.createdAt, lang)}</span>
-                    <span>{a.actor || ""}</span>
+                    <span>{actorLabel(a.actor)}</span>
                   </div>
-                  <div>{a.summary}</div>
-                  {a.scoreReason && <div className="timeline-sub">{a.scoreReason}</div>}
+                  <div>{showSummary(a.summary)}</div>
+                  {a.scoreReason && <div className="timeline-sub">{showReason(a.scoreReason)}</div>}
                   {convId && (
                     <CallTranscript
                       tenantId={tenantId}

@@ -9,7 +9,7 @@
  * Text content is never logged anywhere — only counts and error codes.
  */
 
-const TARGET_LANGS = ["en", "tr"];
+const TARGET_LANGS = ["en", "tr", "es", "fr", "pt", "ar", "ru", "zh"];
 const MAX_TEXTS = 100;
 const MAX_CHARS = 4000;
 

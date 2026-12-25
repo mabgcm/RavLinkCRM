@@ -73,6 +73,11 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.lang = lang;
+    // Arabic is the one RTL panel language: flipping dir on the root
+    // mirrors the flex/grid layout automatically (see the [dir="rtl"]
+    // overrides in styles.css for the few physical properties that do
+    // not flip on their own).
+    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
   }, [lang]);
 
   useEffect(() => onAuthStateChanged(auth, (u) => setUser(u || null)), []);

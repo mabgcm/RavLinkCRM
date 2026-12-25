@@ -15,7 +15,7 @@ import {
 } from "firebase/firestore";
 import { db, auth } from "../firebase-config";
 import { normalizePhone, normalizeEmail, normalizeBusinessName, normalizeName } from "./normalize";
-import { translate } from "./i18n";
+import { translate, intlLocale } from "./i18n";
 
 export const leadsCollection = (tenantId) => collection(db, "tenants", tenantId, "leads");
 export const activitiesCollection = (tenantId, leadId) =>
@@ -343,5 +343,5 @@ export function leadAge(ts, lang = "en") {
 export function fmtDateTime(ts, lang = "en") {
   const d = toDate(ts);
   if (!d) return "—";
-  return d.toLocaleString(lang === "tr" ? "tr-TR" : "en-CA", { timeZone: "America/Toronto" });
+  return d.toLocaleString(intlLocale(lang), { timeZone: "America/Toronto" });
 }

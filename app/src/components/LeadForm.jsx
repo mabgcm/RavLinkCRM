@@ -171,8 +171,8 @@ export default function LeadForm({ tenantId, actorName, onClose, onOpenLead }) {
           <label>
             {t("form.language")}
             <select value={form.language} onChange={set("language")}>
-              <option value="EN">EN</option>
-              <option value="TR">TR</option>
+              <option value="EN">{t("leadLang.EN")}</option>
+              <option value="TR">{t("leadLang.TR")}</option>
             </select>
           </label>
           <label className="checkbox span2">
