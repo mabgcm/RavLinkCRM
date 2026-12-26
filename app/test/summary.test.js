@@ -268,3 +268,28 @@ test("follow-up automation summaries and task titles translate in every pack", (
     "Follow-up sent: no-show step 1 (email)."
   );
 });
+
+test("pattern 11: 'Edited: {fields}.' resolves field labels in every pack", () => {
+  const FIELD_LABELS_TR = { name: "Ad", phone: "Telefon", nextStepAt: "Sonraki adım tarihi" };
+  const h = { ...helpers, fieldLabel: (k) => FIELD_LABELS_TR[k] || k };
+  assert.equal(
+    translateSummary("Edited: name, phone.", "tr", h),
+    "Düzenlendi: Ad, Telefon."
+  );
+  // Unknown field keys pass through as-is (future fields stay readable).
+  assert.equal(
+    translateSummary("Edited: name, futureField.", "tr", h),
+    "Düzenlendi: Ad, futureField."
+  );
+  // Every non-English pack translates the skeleton.
+  for (const lang of ["es", "fr", "pt", "ar", "ru", "zh"]) {
+    const out = translateSummary("Edited: name, nextStepAt.", lang, h);
+    assert.notEqual(out, "Edited: name, nextStepAt.", `${lang} edited skeleton`);
+    assert.ok(out.includes("Ad"), `${lang} edited keeps resolved labels`);
+  }
+  // Without a fieldLabel helper the keys pass through unchanged.
+  const bare = translateSummary("Edited: name.", "tr", helpers);
+  assert.equal(bare, "Düzenlendi: name.");
+  // English (no pack) returns the stored string unchanged.
+  assert.equal(translateSummary("Edited: name, phone.", "en", h), "Edited: name, phone.");
+});

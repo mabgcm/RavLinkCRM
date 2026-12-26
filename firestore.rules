@@ -33,13 +33,19 @@ service cloud.firestore {
     }
 
     // Tenant root doc: members may read it (service areas, services, settings).
-    // Members may also update ONLY the `stages` field (custom pipeline
-    // columns from the panel) and the `scoring` field (the owner's
-    // lead-scoring settings); every other field stays console-managed.
+    // Members may also update ONLY the panel-managed fields: `stages`
+    // (custom pipeline columns) and `scoring` (the owner's lead-scoring
+    // settings) from the board dialogs, plus the business-settings
+    // fields the setup wizard collects (`name`, `sector`, `serviceAreas`,
+    // `services`, `businessHours`, `notifySmsTo`, `notifyEmailTo`,
+    // `notifyPrefs`); every other field stays console-managed.
     match /tenants/{tenantId} {
       allow read: if isTenantMember(tenantId);
       allow update: if isTenantMember(tenantId)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stages', 'scoring']);
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['stages', 'scoring', 'name', 'sector', 'serviceAreas',
+                    'services', 'businessHours', 'notifySmsTo',
+                    'notifyEmailTo', 'notifyPrefs']);
       allow create, delete: if false;
 
       // Everything under the tenant — leads and their activities, calls,

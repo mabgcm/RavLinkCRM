@@ -25,6 +25,13 @@
  *   9. `Follow-up: {sequence} step {n}`               (task titles)
  *  10. `Email sent: {subject}`                        (sendLeadEmail;
  *      the subject is the user's own text and passes through)
+ *  11. `Edited: {fieldKey}, {fieldKey}.`              (panel edit form;
+ *      each key resolves through helpers.fieldLabel — the panel's
+ *      field.* dictionary labels)
+ *  12. `Next step: {text}` / `Next step due`           (task titles from
+ *      the next-step sweep) and `Next-step reminder sent: {text}.` /
+ *      `Next-step reminder sent.` (its timeline activity) — {text} is
+ *      the lead's own next step and passes through verbatim.
  *
  * Patterns 6–7 are the Rav Link WhatsApp bot's fixed English templates
  * (ravlink-whatsapp-bot/bot/poll.py crm_intake.send calls). Only the
@@ -56,11 +63,21 @@ const RE_FOLLOWUP_SENT = /^Follow-up sent: (.+) step (\d+) \(email\)\.$/;
 const RE_FOLLOWUP_TASK = /^Follow-up task created: (.+) step (\d+)\.$/;
 const RE_FOLLOWUP_TITLE = /^Follow-up: (.+) step (\d+)$/;
 const RE_EMAIL_SENT = /^Email sent: (.*)$/s;
+const RE_EDITED = /^Edited: (.+)\.$/;
+const RE_NEXTSTEP_TITLE = /^Next step: (.*)$/;
+const NEXTSTEP_DUE_EN = "Next step due";
+const RE_NEXTSTEP_SENT = /^Next-step reminder sent(?:: (.*))?\.$/;
 
 // The stored English next-step defaults (exact strings).
 const NEXT_STEP_A = "Call back within 15 min (business hours)";
 const NEXT_STEP_B = "First contact — same business day";
 const NEXT_STEP_MANUAL = "First contact";
+// Stage defaults the stage-move prompt prefills (app/src/lib/nextStepPrompt.js).
+const NEXT_STEP_CONTACTED = "Follow up and book the appointment";
+const NEXT_STEP_APPOINTMENT = "Prepare for the appointment";
+const NEXT_STEP_PROPOSAL = "Follow up on the proposal";
+const NEXT_STEP_WON = "Deliver the work and ask for a review";
+const NEXT_STEP_NURTURE = "Check in and keep the conversation warm";
 
 const PACKS = {
   tr: {
@@ -77,12 +94,21 @@ const PACKS = {
     followupTask: (seq, n) => `Takip görevi oluşturuldu: ${seq} adım ${n}.`,
     followupTitle: (seq, n) => `Takip: ${seq} adım ${n}`,
     emailSent: (subject) => `E-posta gönderildi: ${subject}`,
+    edited: (fields) => `Düzenlendi: ${fields}.`,
+    nextStepTitle: (text) => `Sonraki adım: ${text}`,
+    nextStepDueTitle: "Sonraki adımın zamanı geldi",
+    nextStepReminder: (text) => text ? `Sonraki adım hatırlatması gönderildi: ${text}.` : "Sonraki adım hatırlatması gönderildi.",
     seqLabels: { "no-response": "cevapsız", "no-show": "randevuya gelmedi", proposal: "teklif", "won-review": "yorum isteği" },
     aUser: "bir kullanıcı",
     nextSteps: {
       [NEXT_STEP_A]: "15 dk içinde geri ara (mesai saatleri)",
       [NEXT_STEP_B]: "İlk temas — aynı iş günü",
       [NEXT_STEP_MANUAL]: "İlk temas",
+      [NEXT_STEP_CONTACTED]: "Takip et ve randevuyu ayarla",
+      [NEXT_STEP_APPOINTMENT]: "Randevuya hazırlan",
+      [NEXT_STEP_PROPOSAL]: "Teklifi takip et",
+      [NEXT_STEP_WON]: "İşi teslim et ve yorum iste",
+      [NEXT_STEP_NURTURE]: "Hal hatır sor, iletişimi sıcak tut",
     },
   },
 
@@ -100,12 +126,21 @@ const PACKS = {
     followupTask: (seq, n) => `Tarea de seguimiento creada: ${seq} paso ${n}.`,
     followupTitle: (seq, n) => `Seguimiento: ${seq} paso ${n}`,
     emailSent: (subject) => `Correo enviado: ${subject}`,
+    edited: (fields) => `Editado: ${fields}.`,
+    nextStepTitle: (text) => `Siguiente paso: ${text}`,
+    nextStepDueTitle: "El siguiente paso vence hoy",
+    nextStepReminder: (text) => text ? `Recordatorio de siguiente paso enviado: ${text}.` : "Recordatorio de siguiente paso enviado.",
     seqLabels: { "no-response": "sin respuesta", "no-show": "no se presentó", proposal: "propuesta", "won-review": "solicitud de reseña" },
     aUser: "un usuario",
     nextSteps: {
       [NEXT_STEP_A]: "Devolver la llamada en 15 min (horario laboral)",
       [NEXT_STEP_B]: "Primer contacto — el mismo día laborable",
       [NEXT_STEP_MANUAL]: "Primer contacto",
+      [NEXT_STEP_CONTACTED]: "Haz seguimiento y reserva la cita",
+      [NEXT_STEP_APPOINTMENT]: "Prepárate para la cita",
+      [NEXT_STEP_PROPOSAL]: "Haz seguimiento de la propuesta",
+      [NEXT_STEP_WON]: "Entrega el trabajo y pide una reseña",
+      [NEXT_STEP_NURTURE]: "Ponte en contacto y mantén la conversación",
     },
   },
 
@@ -123,12 +158,21 @@ const PACKS = {
     followupTask: (seq, n) => `Tâche de relance créée : ${seq} étape ${n}.`,
     followupTitle: (seq, n) => `Relance : ${seq} étape ${n}`,
     emailSent: (subject) => `E-mail envoyé : ${subject}`,
+    edited: (fields) => `Modifié : ${fields}.`,
+    nextStepTitle: (text) => `Prochaine étape : ${text}`,
+    nextStepDueTitle: "Prochaine étape due",
+    nextStepReminder: (text) => text ? `Rappel de prochaine étape envoyé : ${text}.` : "Rappel de prochaine étape envoyé.",
     seqLabels: { "no-response": "sans réponse", "no-show": "absent au rendez-vous", proposal: "proposition", "won-review": "demande d'avis" },
     aUser: "un utilisateur",
     nextSteps: {
       [NEXT_STEP_A]: "Rappeler dans les 15 min (heures ouvrables)",
       [NEXT_STEP_B]: "Premier contact — le même jour ouvrable",
       [NEXT_STEP_MANUAL]: "Premier contact",
+      [NEXT_STEP_CONTACTED]: "Relancez et réservez le rendez-vous",
+      [NEXT_STEP_APPOINTMENT]: "Préparez le rendez-vous",
+      [NEXT_STEP_PROPOSAL]: "Relancez la proposition",
+      [NEXT_STEP_WON]: "Livrez le travail et demandez un avis",
+      [NEXT_STEP_NURTURE]: "Prenez des nouvelles et gardez le contact",
     },
   },
 
@@ -146,12 +190,21 @@ const PACKS = {
     followupTask: (seq, n) => `Tarefa de acompanhamento criada: ${seq} etapa ${n}.`,
     followupTitle: (seq, n) => `Acompanhamento: ${seq} etapa ${n}`,
     emailSent: (subject) => `E-mail enviado: ${subject}`,
+    edited: (fields) => `Editado: ${fields}.`,
+    nextStepTitle: (text) => `Próximo passo: ${text}`,
+    nextStepDueTitle: "Próximo passo vence hoje",
+    nextStepReminder: (text) => text ? `Lembrete de próximo passo enviado: ${text}.` : "Lembrete de próximo passo enviado.",
     seqLabels: { "no-response": "sem resposta", "no-show": "não compareceu", proposal: "proposta", "won-review": "pedido de avaliação" },
     aUser: "um usuário",
     nextSteps: {
       [NEXT_STEP_A]: "Retornar a ligação em 15 min (horário comercial)",
       [NEXT_STEP_B]: "Primeiro contato — no mesmo dia útil",
       [NEXT_STEP_MANUAL]: "Primeiro contato",
+      [NEXT_STEP_CONTACTED]: "Acompanhe e marque a reunião",
+      [NEXT_STEP_APPOINTMENT]: "Prepare-se para a reunião",
+      [NEXT_STEP_PROPOSAL]: "Acompanhe a proposta",
+      [NEXT_STEP_WON]: "Entregue o trabalho e peça uma avaliação",
+      [NEXT_STEP_NURTURE]: "Entre em contato e mantenha a conversa",
     },
   },
 
@@ -169,12 +222,21 @@ const PACKS = {
     followupTask: (seq, n) => `تم إنشاء مهمة متابعة: ${seq} الخطوة ${n}.`,
     followupTitle: (seq, n) => `متابعة: ${seq} الخطوة ${n}`,
     emailSent: (subject) => `تم إرسال البريد: ${subject}`,
+    edited: (fields) => `تم التعديل: ${fields}.`,
+    nextStepTitle: (text) => `الخطوة التالية: ${text}`,
+    nextStepDueTitle: "حان وقت الخطوة التالية",
+    nextStepReminder: (text) => text ? `تم إرسال تذكير بالخطوة التالية: ${text}.` : "تم إرسال تذكير بالخطوة التالية.",
     seqLabels: { "no-response": "بدون رد", "no-show": "لم يحضر", proposal: "عرض", "won-review": "طلب تقييم" },
     aUser: "مستخدم",
     nextSteps: {
       [NEXT_STEP_A]: "معاودة الاتصال خلال 15 دقيقة (ساعات العمل)",
       [NEXT_STEP_B]: "أول تواصل — في نفس يوم العمل",
       [NEXT_STEP_MANUAL]: "أول تواصل",
+      [NEXT_STEP_CONTACTED]: "تابع واحجز الموعد",
+      [NEXT_STEP_APPOINTMENT]: "استعد للموعد",
+      [NEXT_STEP_PROPOSAL]: "تابع العرض",
+      [NEXT_STEP_WON]: "سلّم العمل واطلب تقييمًا",
+      [NEXT_STEP_NURTURE]: "اطمئن عليه وحافظ على التواصل",
     },
   },
 
@@ -192,12 +254,21 @@ const PACKS = {
     followupTask: (seq, n) => `Создана задача напоминания: ${seq}, шаг ${n}.`,
     followupTitle: (seq, n) => `Напоминание: ${seq}, шаг ${n}`,
     emailSent: (subject) => `Письмо отправлено: ${subject}`,
+    edited: (fields) => `Изменено: ${fields}.`,
+    nextStepTitle: (text) => `Следующий шаг: ${text}`,
+    nextStepDueTitle: "Срок следующего шага наступил",
+    nextStepReminder: (text) => text ? `Напоминание о следующем шаге отправлено: ${text}.` : "Напоминание о следующем шаге отправлено.",
     seqLabels: { "no-response": "нет ответа", "no-show": "неявка", proposal: "предложение", "won-review": "запрос отзыва" },
     aUser: "пользователь",
     nextSteps: {
       [NEXT_STEP_A]: "Перезвонить в течение 15 мин (в рабочее время)",
       [NEXT_STEP_B]: "Первый контакт — в тот же рабочий день",
       [NEXT_STEP_MANUAL]: "Первый контакт",
+      [NEXT_STEP_CONTACTED]: "Свяжитесь и назначьте встречу",
+      [NEXT_STEP_APPOINTMENT]: "Подготовьтесь к встрече",
+      [NEXT_STEP_PROPOSAL]: "Свяжитесь по предложению",
+      [NEXT_STEP_WON]: "Сдайте работу и попросите отзыв",
+      [NEXT_STEP_NURTURE]: "Напомните о себе и поддержите общение",
     },
   },
 
@@ -214,12 +285,21 @@ const PACKS = {
     followupTask: (seq, n) => `已创建跟进任务：${seq} 第${n}步。`,
     followupTitle: (seq, n) => `跟进：${seq} 第${n}步`,
     emailSent: (subject) => `已发送邮件：${subject}`,
+    edited: (fields) => `已编辑：${fields}。`,
+    nextStepTitle: (text) => `下一步：${text}`,
+    nextStepDueTitle: "下一步到期",
+    nextStepReminder: (text) => text ? `已发送下一步提醒：${text}。` : "已发送下一步提醒。",
     seqLabels: { "no-response": "无回复", "no-show": "未赴约", proposal: "提案", "won-review": "评价请求" },
     aUser: "一位用户",
     nextSteps: {
       [NEXT_STEP_A]: "15分钟内回电（工作时间）",
       [NEXT_STEP_B]: "首次联系 — 同一工作日",
       [NEXT_STEP_MANUAL]: "首次联系",
+      [NEXT_STEP_CONTACTED]: "跟进并预约会面",
+      [NEXT_STEP_APPOINTMENT]: "为会面做准备",
+      [NEXT_STEP_PROPOSAL]: "跟进提案",
+      [NEXT_STEP_WON]: "交付工作并请求评价",
+      [NEXT_STEP_NURTURE]: "问候一下，保持联系",
     },
   },
 };
@@ -229,6 +309,13 @@ function resolveSource(helpers, id) {
     return helpers.sourceLabel(id) || id;
   }
   return id;
+}
+
+function resolveField(helpers, key) {
+  if (helpers && typeof helpers.fieldLabel === "function") {
+    return helpers.fieldLabel(key) || key;
+  }
+  return key;
 }
 
 function resolveStage(helpers, id) {
@@ -245,7 +332,8 @@ function resolveStage(helpers, id) {
  * @param {string} lang     panel language; "en" (and any language without
  *                          a pack) returns the summary unchanged
  * @param {object} [helpers] { sourceLabel?: (id) => string,
- *                             stageLabel?: (id) => string }
+ *                             stageLabel?: (id) => string,
+ *                             fieldLabel?: (key) => string }
  * @returns {string}
  */
 export function translateSummary(summary, lang, helpers = {}) {
@@ -291,6 +379,20 @@ export function translateSummary(summary, lang, helpers = {}) {
 
   m = summary.match(RE_EMAIL_SENT);
   if (m) return pack.emailSent(m[1]);
+
+  m = summary.match(RE_EDITED);
+  if (m) {
+    const labels = m[1].split(", ").map((k) => resolveField(helpers, k));
+    return pack.edited(labels.join(", "));
+  }
+
+  if (summary === NEXTSTEP_DUE_EN) return pack.nextStepDueTitle;
+
+  m = summary.match(RE_NEXTSTEP_TITLE);
+  if (m) return pack.nextStepTitle(m[1]);
+
+  m = summary.match(RE_NEXTSTEP_SENT);
+  if (m) return pack.nextStepReminder(m[1] || "");
 
   return summary;
 }
