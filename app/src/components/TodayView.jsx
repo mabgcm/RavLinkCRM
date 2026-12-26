@@ -103,14 +103,29 @@ export default function TodayView({ leads = [], tenantId, actorName, onOpen }) {
 
   function renderTask(task, overdueTask) {
     const lead = task.leadId ? leads.find((l) => l.id === task.leadId) : null;
+    // An appointment task starting within the hour stands out.
+    const dueMs = ms(task.dueAt);
+    const soon =
+      task.kind === "appointment" &&
+      dueMs != null &&
+      dueMs >= now.getTime() &&
+      dueMs - now.getTime() <= 60 * 60 * 1000;
     return (
-      <div className={`task-row${overdueTask ? " task-overdue" : ""}`} key={task.id}>
+      <div
+        className={`task-row${overdueTask ? " task-overdue" : ""}${soon ? " task-soon" : ""}`}
+        key={task.id}
+      >
         <div className="task-main">
           <div className="task-title">{task.title ? translateSummary(task.title, lang) : task.kind || "—"}</div>
           <div className="task-meta">
             {task.leadName || (lead && lead.name) || ""}
             {task.dueAt ? ` · ${t("today.dueAt", { date: fmtDateTime(task.dueAt, lang) })}` : ""}
           </div>
+          {task.link && (
+            <div className="task-link">
+              <a href={task.link} target="_blank" rel="noreferrer">{t("today.joinMeeting")}</a>
+            </div>
+          )}
         </div>
         <div className="task-actions">
           {lead && (
@@ -130,7 +145,7 @@ export default function TodayView({ leads = [], tenantId, actorName, onOpen }) {
     );
   }
 
-  function leadRow(lead, { overdueLead = false, meta } = {}) {
+  function leadRow(lead, { overdueLead = false, meta, action } = {}) {
     return (
       <div
         className={`lead-card today-lead-row${overdueLead ? " lead-card-overdue" : ""}`}
@@ -144,6 +159,7 @@ export default function TodayView({ leads = [], tenantId, actorName, onOpen }) {
         </div>
         {lead.businessName && <div className="lead-card-biz">{lead.businessName}</div>}
         {meta && <div className="lead-card-meta">{meta}</div>}
+        {action}
       </div>
     );
   }
@@ -175,7 +191,21 @@ export default function TodayView({ leads = [], tenantId, actorName, onOpen }) {
         {appointments.length ? (
           appointments.map((lead) => {
             const d = toDate(lead.appointmentAt);
-            return leadRow(lead, { meta: d ? timeFmt.format(d) : "" });
+            return leadRow(lead, {
+              meta: d ? timeFmt.format(d) : "",
+              action: lead.appointmentLink ? (
+                <div className="lead-card-meta">
+                  <a
+                    href={lead.appointmentLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {t("today.joinMeeting")}
+                  </a>
+                </div>
+              ) : null,
+            });
           })
         ) : (
           <p className="today-empty">{t("today.noAppointments")}</p>

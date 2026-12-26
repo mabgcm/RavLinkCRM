@@ -14,16 +14,20 @@ export const STAGES = [
 export const stageLabel = (id, stages = STAGES) =>
   (stages.find((s) => s.id === id) || {}).label || id || "—";
 
-// One colour per stage, assigned by position in the tenant's stage list —
-// the same colour follows the stage across the board header, the mobile
-// chips and the detail stage tracker, so colour always means "stage".
-const STAGE_COLORS = ["#5A2BE7", "#2563EB", "#0E7490", "#B45309", "#15803D", "#BE185D", "#6D28D9", "#334155"];
+// Stage colour = status, in the Relate 4-dot palette: every active stage
+// is cobalt blue, the holding stage (nurture) is amber, won is mint green
+// and lost is coral red. The same colour follows the stage across the
+// board header, the mobile chips and the detail stage tracker.
+const STAGE_ACTIVE = "#3B82F6";
+const STAGE_PENDING = "#FFA64D";
+const STAGE_WON = "#16CA2E";
+const STAGE_LOST = "#F26052";
 
 export function stageColor(id, stages = STAGES) {
-  if (id === "won") return "#15803D";
-  if (id === "lost") return "#B3261E";
-  const idx = (stages || []).findIndex((s) => s.id === id);
-  return STAGE_COLORS[(idx < 0 ? 0 : idx) % STAGE_COLORS.length];
+  if (id === "won") return STAGE_WON;
+  if (id === "lost") return STAGE_LOST;
+  if (id === "nurture") return STAGE_PENDING;
+  return STAGE_ACTIVE;
 }
 
 /** Slug for a custom stage label, made unique against the existing ids. */

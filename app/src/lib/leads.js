@@ -17,6 +17,8 @@ import {
 } from "firebase/firestore";
 import { db, auth } from "../firebase-config";
 import { normalizePhone, normalizeEmail, normalizeBusinessName, normalizeName } from "./normalize";
+import { buildLeadEdit } from "./leadEdit";
+import { planNextStepSave } from "./nextStepPrompt";
 import { translate, intlLocale } from "./i18n";
 
 export const leadsCollection = (tenantId) => collection(db, "tenants", tenantId, "leads");
@@ -175,6 +177,16 @@ export function subscribeSetupState(tenantId, onData, onError) {
       onData({
         dismissed: Boolean(data.dismissed),
         done: data.done && typeof data.done === "object" ? data.done : {},
+        // Setup-wizard progress (lib/setupWizard.js): { status, step }
+        // once the wizard has ever been opened; null before that — the
+        // null is what marks a never-touched setup for auto-start.
+        wizard:
+          data.wizard && typeof data.wizard === "object"
+            ? {
+                status: data.wizard.status || "in-progress",
+                step: typeof data.wizard.step === "number" ? data.wizard.step : 0,
+              }
+            : null,
       });
     },
     onError
@@ -282,6 +294,68 @@ export async function updateLead(tenantId, leadId, fields) {
 }
 
 /**
+ * Format a stored timestamp as a "yyyy-mm-dd" input value (the Toronto
+ * calendar day) — the shape the edit form's date input and the
+ * leadEdit diff engine both speak. "" when unset.
+ */
+export function leadDateInputValue(ts) {
+  const d = toDate(ts);
+  if (!d) return "";
+  return d.toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+}
+
+/**
+ * Save the detail panel's edit form: diff the raw form values against
+ * the lead (lib/leadEdit.js), write only what changed, and drop an
+ * "edited" activity on the timeline naming the changed fields — the
+ * stored summary is composed from field keys and localized at render
+ * (summaryI18n pattern 11). Granting marketing consent stamps the
+ * consent time + "manual" channel, mirroring createLead; revoking it
+ * keeps the historical stamp, mirroring markOptOut. Returns
+ * { changed } — empty when the form matched the lead and nothing was
+ * written.
+ */
+export async function editLead(tenantId, lead, form, actorName) {
+  const current = {
+    name: lead.name || "",
+    businessName: lead.businessName || "",
+    phone: lead.phone || "",
+    email: lead.email || "",
+    service: lead.service || "",
+    area: lead.area || "",
+    timing: lead.timing || "unknown",
+    decisionMaker: lead.decisionMaker === undefined ? null : lead.decisionMaker,
+    budgetSignal: lead.budgetSignal || "unknown",
+    urgency: lead.urgency || "normal",
+    score: lead.score || "B",
+    scoreReason: lead.scoreReason || "",
+    source: lead.source || "",
+    sourceDetail: lead.sourceDetail || "",
+    owner: lead.owner || "Unassigned",
+    nextStep: lead.nextStep || "",
+    nextStepAt: leadDateInputValue(lead.nextStepAt),
+    language: lead.language || "EN",
+    consentBasis: lead.consentBasis || "",
+    marketingConsent: Boolean(lead.marketingConsent),
+    summary: lead.summary || "",
+    lossReason: lead.lossReason || "",
+  };
+  const { fields, changed, summary } = buildLeadEdit(current, form);
+  if (!changed.length) return { changed };
+  if (fields.marketingConsent === true && !lead.marketingConsent) {
+    fields.marketingConsentAt = serverTimestamp();
+    if (!lead.marketingConsentChannel) fields.marketingConsentChannel = "manual";
+  }
+  await updateLead(tenantId, lead.id, fields);
+  await addActivity(tenantId, lead.id, {
+    type: "edited",
+    summary,
+    actor: actorName || "user",
+  });
+  return { changed };
+}
+
+/**
  * The tenant's custom pipeline stages live on the tenant doc
  * (tenants/{id}.stages: [{id, label}]). Absent/empty → the caller falls
  * back to the built-in STAGES. Live subscription so every signed-in
@@ -313,30 +387,47 @@ export function subscribeTenantScoring(tenantId, onData, onError) {
   );
 }
 
-/** Save the tenant's full scoring object. Rules allow members to update ONLY stages/scoring. */
+/** Save the tenant's full scoring object (one of the member-writable tenant fields in firestore.rules). */
 export async function saveTenantScoring(tenantId, scoring) {
   await updateDoc(doc(db, "tenants", tenantId), { scoring });
 }
 
 /**
- * The tenant's business profile fields (serviceAreas / services) from the
- * tenant doc — read-only for members (console-managed). Used by the setup
- * checklist to auto-verify its "business profile" step.
+ * The tenant's business profile + notification settings from the tenant
+ * doc. Used by the setup checklist (profile auto-verify) and prefilled
+ * into the setup wizard, which is also where these fields are edited —
+ * firestore.rules lets members update exactly this field set on the
+ * tenant doc (plus stages/scoring).
  */
 export function subscribeTenantInfo(tenantId, onData, onError) {
   return onSnapshot(
     doc(db, "tenants", tenantId),
-    (snap) =>
-      onData(
-        snap.exists()
-          ? {
-              serviceAreas: snap.data().serviceAreas || null,
-              services: snap.data().services || null,
-            }
-          : null
-      ),
+    (snap) => {
+      if (!snap.exists()) return onData(null);
+      const d = snap.data();
+      return onData({
+        name: d.name || "",
+        sector: d.sector || "",
+        serviceAreas: d.serviceAreas || null,
+        services: d.services || null,
+        businessHours: d.businessHours || "",
+        notifySmsTo: d.notifySmsTo || "",
+        notifyEmailTo: d.notifyEmailTo || "",
+        notifyPrefs:
+          d.notifyPrefs && typeof d.notifyPrefs === "object" ? d.notifyPrefs : null,
+      });
+    },
     onError
   );
+}
+
+/**
+ * Save setup-wizard business settings onto the tenant doc (name, sector,
+ * serviceAreas, services, businessHours, notifySmsTo, notifyEmailTo,
+ * notifyPrefs — the exact field set firestore.rules grants members).
+ */
+export async function saveTenantBusinessSettings(tenantId, fields) {
+  await updateDoc(doc(db, "tenants", tenantId), fields);
 }
 
 /**
@@ -365,11 +456,18 @@ export async function reassignStageLeads(tenantId, fromStage, toStage) {
   return snap.size;
 }
 
-export async function moveStage(tenantId, lead, stage, actorName) {
+export async function moveStage(tenantId, lead, stage, actorName, nextStepPatch = null) {
   // stageSince drives the follow-up automation's per-stage clocks
   // (functions/lib/followups.js); every stage change restarts them.
   const fields = { stage, stageSince: serverTimestamp() };
   if (stage === "lost" && !lead.lossReason) fields.lossReason = "Other";
+  // Stage-move prompt (lib/nextStepPrompt.js): when the caller collected
+  // a next step + date for the new stage, they ride along in the same
+  // write — same nextStep / nextStepAt fields the edit form uses, plus
+  // the nextStepNotifiedFor reset that lets the new date alert.
+  if (nextStepPatch) {
+    Object.assign(fields, planNextStepSave(lead, nextStepPatch).fields);
+  }
   await updateLead(tenantId, lead.id, fields);
   await addActivity(tenantId, lead.id, {
     type: "stage_change",
