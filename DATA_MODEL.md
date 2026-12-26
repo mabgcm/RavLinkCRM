@@ -83,6 +83,9 @@ The CRM record. One record per person per tenant, across all channels.
 | `createdAt` | timestamp | First contact — speed-to-lead is measured from here |
 | `updatedAt` | timestamp | |
 | `lastActivityAt` | timestamp | Drives the stale-lead routine (14 days untouched in early stages) |
+| `stageSince` | timestamp | When the lead entered its current stage (set at intake + on every panel stage move). Drives the follow-up automation's per-stage clocks (`functions/lib/followups.js`). Older leads may lack it — the planner falls back to `lastActivityAt` → `updatedAt` → `createdAt` |
+| `followupState` | map \| null | Follow-up automation progress: `{ sequence, step, lastStepAt }` — the last completed step of the active sequence (`no-response` \| `no-show` \| `proposal` \| `won-review`). A state belonging to another sequence is ignored (the lead changed stage; the new sequence starts at step 1) |
+| `lastFollowupAt` | timestamp \| null | When the sweep last acted on this lead |
 
 **Pipeline (`stage`):** `new` → `contacted` → `appointment` → `proposal` → `won` / `lost`,
 plus `nurture` (timing off / undecided / B-score). Stage changes happen on an event
@@ -95,7 +98,7 @@ Append-only timeline per lead.
 
 | Field | Type | Notes |
 |---|---|---|
-| `type` | string | `created` \| `call` \| `whatsapp` \| `site` \| `email` \| `note` \| `stage_change` \| `opt_out` \| `merge` \| `system` |
+| `type` | string | `created` \| `call` \| `whatsapp` \| `site` \| `email` \| `note` \| `stage_change` \| `opt_out` \| `merge` \| `system` \| `followup` (automation sends/tasks; summaries follow the fixed templates `Follow-up sent: {sequence} step {n} (email).` / `Follow-up task created: {sequence} step {n}.`, pattern-translated by `summaryI18n.js`) |
 | `summary` | string | What happened, 1–3 sentences |
 | `channel` | string | Source channel of the interaction |
 | `score` / `scoreReason` | string | Present on `created` and re-score events |
@@ -152,6 +155,64 @@ Where C-score contacts live. They **never** become leads.
 | `complaint` | bool | Complaint-flagged contacts are still owner-notified instantly |
 | `rawRef` | string | Pointer to the raw record in the channel system (e.g. ElevenLabs conversation id) |
 | `createdAt` | timestamp | |
+
+## `tenants/{tenantId}/tasks/{taskId}`
+
+Work items for the owner, shown on the panel's Today view. Created by the
+follow-up sweep (`createdBy: "system"`) when a sequence step needs a human
+(a call, a review request) and completed from the panel.
+
+| Field | Type | Notes |
+|---|---|---|
+| `leadId` / `leadName` | string | The lead this task belongs to (name denormalized for list rendering) |
+| `kind` | string | The sequence template key (`noresponse1`, `review-request`, …) |
+| `title` | string | Fixed English template `` `Follow-up: {sequence} step {n}` `` — pattern-translated at render by `summaryI18n.js` |
+| `dueAt` | timestamp | |
+| `status` | string | `open` \| `done` |
+| `createdBy` | string | `system` \| user display name |
+| `createdAt` | timestamp | |
+| `doneAt` / `doneBy` | timestamp / string | Set when completed from the panel |
+
+## `tenants/{tenantId}/backups/{YYYY-MM}`
+
+Monthly dated export written by the `monthlyBackup` scheduled function
+(1st of the month, 06:00 Toronto). Meta doc: `{ period, createdAt,
+leadCount, callCount, parts }`; the CSV text lives in the `parts`
+subcollection as docs `{leads|calls}-{i}` with `{ i, kind, text }`
+(≈800 KB chunks, `functions/lib/exportCsv.js`). Re-running a period
+rewrites its parts (idempotent). The same CSV builders power the panel's
+one-click `exportLeads` download.
+
+## `tenants/{tenantId}/settings/setup`
+
+Panel setup-checklist state (feature pack 2026-12-25): `{ dismissed,
+done: { stepId: true }, updatedAt }`. Auto-verified steps (business
+profile, scoring, first lead) are derived from tenant data at render; the
+map only carries the owner's manual confirmations and the dismissal.
+
+## Follow-up automation (`followupSweep`, plan §2.6)
+
+Hourly scheduled sweep (America/Toronto; `FOLLOWUP_ENABLED=false` disables
+it). The pure planner `functions/lib/followups.js` decides due steps from
+stage + `stageSince` + `followupState`; templates are EN/TR
+(`functions/lib/followupTemplates.js`, chosen by `lead.language`) and are
+transactional follow-ups about the lead's own enquiry — CASL reply basis,
+with sender identity + an unsubscribe line in every body. `optOut` blocks
+everything; a step that would email a lead with no address becomes an
+owner task instead. Won leads get tasks only (review request at +1 day,
+reference request at +30 days). Sends go through Resend; when Resend is
+not configured the step degrades to a task rather than failing.
+
+## Email channel
+
+`emailIntake` runs the same intake pipeline with `source: "email"`; when
+the caller posts only a raw email, `functions/lib/emailExtract.js`
+extracts the intake fields with OpenAI (`OPENAI_API_KEY`, model
+`OPENAI_MODEL` || `gpt-4o-mini`) and falls back to heuristics on any
+failure — the channel never hard-depends on the AI call. `sendLeadEmail`
+(ID-token auth, tenant membership enforced) sends from the panel's lead
+detail via Resend and records the send as an `email` activity with the
+message as its `sourceContent`.
 
 ## `tenants/{tenantId}/duplicateFlags/{flagId}`
 

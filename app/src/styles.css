@@ -521,3 +521,266 @@ label.checkbox input { width: auto; }
 [dir="rtl"] .timeline-list li.timeline-empty { margin-right: 0; padding-right: 0; }
 [dir="rtl"] .detail-panel { box-shadow: 16px 0 44px rgba(11, 18, 38, 0.28); }
 [dir="rtl"] .optout-tag { margin-left: 0; margin-right: 8px; }
+
+/* === Feature pack: views (today/reports/calendar) === */
+/* Today / Reports / Calendar screens, saved-view tabs and filters.
+   Added with the F4–F7 feature pack; reuses the design tokens above. */
+
+/* Overdue emphasis — also used on board cards (general classes). */
+.task-overdue,
+.lead-card-overdue {
+  background: #fdecea;
+  border-left: 4px solid var(--red);
+}
+.task-overdue { border: 1px solid #f3c1bd; border-left: 4px solid var(--red); border-radius: 10px; }
+
+/* ------------------------------------------------------------ today */
+.today-view { display: flex; flex-direction: column; gap: 14px; max-width: 880px; }
+.today-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  padding: 16px 18px; box-shadow: var(--shadow-sm);
+}
+.today-card-title {
+  margin: 0 0 10px; font-size: 15px; font-weight: 800; color: var(--navy);
+  display: flex; align-items: center; gap: 8px;
+}
+.today-count {
+  background: var(--purple-soft); color: var(--purple-dark); border-radius: 999px;
+  font-size: 12px; font-weight: 700; padding: 1px 8px;
+}
+.today-empty { color: var(--muted); font-size: 14px; margin: 4px 0 2px; }
+.today-note { color: var(--muted); font-size: 13px; margin: -4px 0 10px; }
+.today-lead-row { margin-bottom: 8px; cursor: pointer; }
+.today-lead-row:last-child { margin-bottom: 0; }
+
+.task-row {
+  display: flex; align-items: center; gap: 10px; padding: 9px 10px;
+  border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px;
+  background: var(--surface);
+}
+.task-row:last-child { margin-bottom: 0; }
+.task-main { flex: 1; min-width: 0; }
+.task-title { font-weight: 600; font-size: 14.5px; word-break: break-word; }
+.task-meta { color: var(--muted); font-size: 12.5px; margin-top: 2px; word-break: break-word; }
+.task-actions { display: flex; gap: 6px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+
+/* ------------------------------------------------------- view tabs */
+.view-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.view-tab {
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  border-radius: 999px; padding: 7px 14px; cursor: pointer; font-weight: 600; font-size: 13.5px;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.view-tab:hover { border-color: var(--purple); color: var(--purple-dark); }
+.view-tab.active { background: var(--purple); border-color: var(--purple); color: #fff; }
+.view-tab-toggle { margin-left: auto; }
+.view-filters {
+  display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+}
+.view-filters label { flex: 1 1 160px; }
+
+/* ----------------------------------------------------------- reports */
+.reports-view { display: flex; flex-direction: column; gap: 14px; max-width: 880px; }
+.reports-view .view-tabs { margin-bottom: 0; }
+.report-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.report-stat {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  padding: 14px 16px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 3px;
+}
+.report-stat-value { font-size: 22px; font-weight: 800; color: var(--navy); }
+.report-stat-label { color: var(--muted); font-size: 12.5px; }
+.report-bar-row { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+.report-bar-label { flex: 0 0 170px; min-width: 0; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.report-bar-track { flex: 1; height: 12px; background: #eceef5; border-radius: 999px; overflow: hidden; }
+.report-bar-fill { height: 100%; background: var(--purple); border-radius: 999px; min-width: 2px; transition: width 0.25s; }
+.report-bar-value { flex: 0 0 36px; text-align: right; font-weight: 700; font-size: 13.5px; color: var(--navy); }
+.report-table-wrap { box-shadow: none; }
+.report-table { min-width: 0; }
+.report-table tbody tr { cursor: default; }
+.report-table tbody tr:hover { background: transparent; }
+
+/* ---------------------------------------------------------- calendar */
+.calendar-view { max-width: 880px; }
+.calendar-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.calendar-title { margin: 0; flex: 1; text-align: center; font-size: 18px; font-weight: 800; color: var(--navy); text-transform: capitalize; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.calendar-dow {
+  text-align: center; color: var(--muted); font-size: 12px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.5px; padding: 4px 0;
+}
+.calendar-cell {
+  border: 1px solid var(--border); background: var(--surface); border-radius: 10px;
+  min-height: 64px; padding: 7px 8px; cursor: pointer; text-align: left;
+  display: flex; flex-direction: column; gap: 4px; color: var(--text);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.calendar-cell:hover { border-color: var(--purple); }
+.calendar-cell-out { opacity: 0.45; }
+.calendar-cell-today { border-color: var(--purple); box-shadow: 0 0 0 2px rgba(90, 43, 231, 0.18); }
+.calendar-cell-selected { background: var(--purple-soft); border-color: var(--purple); }
+.calendar-day-num { font-weight: 700; font-size: 13.5px; }
+.calendar-dots { display: inline-flex; align-items: center; gap: 3px; }
+.calendar-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--purple); display: inline-block; }
+.calendar-count { color: var(--muted); font-size: 11.5px; font-weight: 700; }
+.calendar-day-list { margin-top: 14px; }
+.calendar-day-list .task-row { cursor: pointer; }
+
+@media (max-width: 720px) {
+  .today-view, .reports-view, .calendar-view { max-width: 100%; }
+  .today-card { padding: 13px 12px; }
+  .task-row { flex-wrap: wrap; }
+  .task-actions { width: 100%; }
+  .task-actions .btn { flex: 1 1 auto; min-height: 44px; }
+  .view-tab { min-height: 44px; }
+  .view-tab-toggle { margin-left: 0; }
+  .view-filters label { flex: 1 1 100%; }
+  .view-filters select { min-height: 44px; }
+  .report-stats { grid-template-columns: 1fr 1fr; }
+  .report-bar-label { flex-basis: 104px; font-size: 12.5px; }
+  .calendar-cell { min-height: 52px; padding: 5px 6px; }
+  .calendar-head .btn { min-height: 44px; }
+  .calendar-title { order: -1; flex: 1 1 100%; }
+/* === Feature pack: UX simplification === */
+/* P0/P1 simplification, side-panel detail, email compose, setup
+   checklist, CSV export, embed-widget support. Appended — existing
+   classes are transformed with additional rules, never removed. */
+
+/* ------------------------------------------------ board toolbar */
+.board-toolbar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.board-score-chips { display: inline-flex; gap: 6px; }
+.board-filter-chip {
+  border: 1px solid var(--border); background: var(--surface); color: var(--navy);
+  border-radius: 999px; padding: 5px 13px; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.board-filter-chip.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+.board-csv-error { color: var(--red); font-size: 13px; }
+
+/* ------------------------------------------------ setup checklist strip */
+.setup-strip {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: var(--shadow-sm); padding: 14px 16px; margin-bottom: 12px;
+}
+.setup-strip-head { display: flex; align-items: center; gap: 10px; }
+.setup-strip-head strong { color: var(--navy); font-size: 15px; }
+.setup-progress { color: var(--muted); font-size: 13px; }
+.setup-dismiss { margin-left: auto; }
+.setup-steps { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.setup-step { display: flex; align-items: center; gap: 8px; font-size: 14px; flex-wrap: wrap; }
+.setup-step-mark { color: var(--purple); font-weight: 700; }
+.setup-step-done { color: var(--muted); }
+.setup-step-done .setup-step-mark { color: var(--green); }
+.setup-step-btn {
+  background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: var(--text);
+  text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px;
+}
+.setup-step-btn:hover { color: var(--purple-dark); }
+.setup-step-note { color: var(--muted); font-size: 12.5px; }
+.setup-step-state { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 600; }
+
+/* ------------------------------------------------ board columns / cards */
+.board-col-head { flex-direction: column; align-items: stretch; gap: 4px; }
+.board-col-head-main {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  min-width: 0;
+}
+.board-stale-note { color: var(--red); font-size: 11.5px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.lead-card-meta {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lead-card-biz { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lead-card-age { font-size: 11.5px; color: var(--muted); }
+.lead-card-overdue { background: #fdf1f0; border-color: #efc2bf; }
+.lead-card-overdue .lead-card-next { color: var(--red); }
+.board-empty-add {
+  border: 1.5px dashed var(--border-strong); background: transparent; color: var(--muted);
+  border-radius: var(--radius); padding: 14px 10px; font-size: 13.5px; font-weight: 600;
+  cursor: pointer; width: 100%; opacity: 0.75;
+}
+.board-empty-add:hover { color: var(--purple); border-color: var(--purple); opacity: 1; }
+
+/* ------------------------------------------------ detail = right side panel */
+/* The panel keeps its class names; it becomes a ~520px right-anchored
+   sheet so the board stays visible behind it. */
+.detail-overlay { justify-content: flex-end; background: rgba(11, 18, 38, 0.35); }
+.detail-panel {
+  width: min(520px, 100%);
+  animation: detail-slide-in 0.24s ease-out;
+}
+@keyframes detail-slide-in {
+  from { transform: translateX(48px); opacity: 0.4; }
+  to { transform: none; opacity: 1; }
+}
+/* Inside the narrower panel the two-column detail grid stacks. */
+.detail-panel .detail-grid { grid-template-columns: 1fr; gap: 16px; }
+
+/* Sticky header: title + stage tracker stay pinned while the panel scrolls. */
+.detail-sticky {
+  position: sticky; top: 0; z-index: 3; background: var(--surface);
+  border-bottom: 1px solid var(--border); padding-bottom: 14px;
+}
+.detail-sticky .detail-head {
+  position: static; border-bottom: 0; padding-bottom: 4px;
+}
+.stage-tracker-summary { display: none; } /* mobile only — media query below */
+
+/* Collapsible sections */
+.section-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; background: none; border: 0; padding: 0; cursor: pointer;
+  color: inherit; font: inherit; text-align: left;
+}
+.section-toggle:hover { color: var(--purple-dark); }
+
+/* Auto summary box at the top of the timeline */
+.detail-auto-summary {
+  background: var(--purple-soft); border: 1px solid #ddd2fb; border-radius: var(--radius);
+  padding: 11px 13px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 5px;
+  font-size: 14px;
+}
+.detail-auto-summary-title {
+  font-size: 11.5px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.6px; color: var(--purple-dark);
+}
+
+/* Danger zone at the very bottom of the panel */
+.detail-danger-wrap { padding: 18px 24px 0; }
+.detail-danger-wrap h3 {
+  color: var(--red); margin: 0 0 10px; font-size: 12.5px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.6px;
+}
+
+/* Email compose (contact section) */
+.mail-compose { margin-top: 14px; border-top: 1px dashed var(--border); padding-top: 12px; }
+.mail-compose h4 { margin: 0 0 10px; color: var(--navy); font-size: 14px; }
+.mail-compose form { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.mail-compose form label { width: 100%; }
+.mail-compose textarea { resize: vertical; }
+.mail-note { font-size: 13.5px; color: var(--muted); margin: 8px 0 0; }
+.mail-note-ok { color: var(--green); font-weight: 600; }
+.mail-note-error { color: var(--red); }
+
+/* ------------------------------------------------ mobile adjustments */
+@media (max-width: 720px) {
+  /* Board cards keep their meta line on mobile too (P0 truncation
+     replaces the old hide-the-meta trim), always one line. */
+  .board .lead-card-meta {
+    display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .lead-card-actions select { min-height: 0; } /* no card select anymore — defensive */
+
+  /* Detail: the full stage tracker folds into the "3/6 · {label}" summary. */
+  .stage-tracker { display: none; }
+  .stage-tracker-summary {
+    display: block; padding: 10px 14px 0; color: var(--navy);
+    font-size: 13.5px; font-weight: 700;
+  }
+  .detail-danger-wrap { padding: 14px 14px 0; }
+  .board-toolbar { gap: 8px; }
+  .board-filter-chip { min-height: 40px; padding: 6px 14px; }
+  .setup-strip { padding: 12px; }
+  .setup-step-state { margin-left: 0; }
+}

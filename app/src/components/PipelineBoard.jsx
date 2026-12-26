@@ -1,9 +1,27 @@
-import React, { useRef, useState } from "react";
+import React, { useState } from "react";
 import { STAGES, DEFAULT_SCORING, makeStageId, serviceLabel, sourceLabel, stageColor } from "../lib/constants";
-import { leadAge, moveStage, saveTenantStages, saveTenantScoring, reassignStageLeads } from "../lib/leads";
+import { leadAge, moveStage, saveTenantStages, saveTenantScoring, reassignStageLeads, toDate, fetchLeadsCsv } from "../lib/leads";
 import { useLang, labelOr } from "../lib/i18n";
+import { uxT } from "../lib/i18nUx";
 import { translateNextStep } from "../lib/summaryI18n";
 import Avatar from "./Avatar";
+import SetupChecklist from "./SetupChecklist";
+
+const CLOSED_STAGES = new Set(["won", "lost"]);
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Overdue = a next-step date in the past on a still-open stage. */
+export function isLeadOverdue(lead, now = Date.now()) {
+  if (!lead || CLOSED_STAGES.has(lead.stage)) return false;
+  const d = toDate(lead.nextStepAt);
+  return Boolean(d && d.getTime() < now);
+}
+
+/** Untouched for 3+ days (lastActivityAt, falling back to updated/created). */
+function isStale(lead, now = Date.now()) {
+  const d = toDate(lead.lastActivityAt) || toDate(lead.updatedAt) || toDate(lead.createdAt);
+  return Boolean(d && now - d.getTime() >= 3 * DAY_MS);
+}
 
 function ScoreBadge({ score }) {
   return <span className={`badge badge-${(score || "B").toLowerCase()}`}>{score || "B"}</span>;
@@ -12,15 +30,12 @@ function ScoreBadge({ score }) {
 // Suppresses the click that can fire right after a drag ends on the same card.
 let lastDragEndAt = 0;
 
-export function LeadCard({ lead, tenantId, actorName, onOpen, stages, dragging, onDragBegin, onDragFinish }) {
-  const { t, lang } = useLang();
-  const grabBlocked = useRef(false);
+export function LeadCard({ lead, onOpen, dragging, onDragBegin, onDragFinish }) {
+  const { t: baseT, lang } = useLang();
+  const t = uxT(baseT, lang);
+  const overdue = isLeadOverdue(lead);
 
   function handleDragStart(e) {
-    if (grabBlocked.current) {
-      e.preventDefault();
-      return;
-    }
     e.dataTransfer.setData("text/plain", lead.id);
     e.dataTransfer.effectAllowed = "move";
     onDragBegin(lead);
@@ -33,7 +48,7 @@ export function LeadCard({ lead, tenantId, actorName, onOpen, stages, dragging, 
 
   return (
     <div
-      className={`lead-card${dragging ? " lead-card-dragging" : ""}`}
+      className={`lead-card${dragging ? " lead-card-dragging" : ""}${overdue ? " lead-card-overdue" : ""}`}
       draggable
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
@@ -56,29 +71,6 @@ export function LeadCard({ lead, tenantId, actorName, onOpen, stages, dragging, 
         <span className="source-chip">{labelOr(t, `source.${lead.source}`, sourceLabel(lead.source))}</span>
         <span className="lead-card-age">{leadAge(lead.createdAt, lang)}</span>
         {lead.optOut && <span className="optout-tag">{t("card.optedOut")}</span>}
-      </div>
-      <div
-        className="lead-card-actions"
-        onClick={(e) => e.stopPropagation()}
-        onMouseDownCapture={(e) => {
-          // Grabbing the stage dropdown must not start a card drag.
-          grabBlocked.current = Boolean(e.target.closest("select"));
-        }}
-      >
-        <select
-          aria-label={t("card.moveStageAria")}
-          value={lead.stage}
-          onChange={(e) => moveStage(tenantId, lead, e.target.value, actorName)}
-        >
-          {!stages.some((s) => s.id === lead.stage) && (
-            <option value={lead.stage}>{lead.stage}</option>
-          )}
-          {stages.map((s) => (
-            <option key={s.id} value={s.id}>
-              {t("card.moveTo", { label: s.label })}
-            </option>
-          ))}
-        </select>
       </div>
     </div>
   );
@@ -361,16 +353,48 @@ function ScoringSettings({ tenantId, scoring, onClose }) {
   );
 }
 
-export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stages = STAGES, scoring = null }) {
-  const { t } = useLang();
+export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stages = STAGES, scoring = null, onQuickAdd = null, tenantInfo = null }) {
+  const { t: baseT, lang } = useLang();
+  const t = uxT(baseT, lang);
+  // Board-local A/B score filter (P0: search + score chips on one row —
+  // the search box itself lives in App; these chips are the board side).
+  const [scoreFilter, setScoreFilter] = useState("all");
+  const visibleLeads = scoreFilter === "all"
+    ? leads
+    : leads.filter((l) => (l.score || "B") === scoreFilter);
+  const [csvBusy, setCsvBusy] = useState(false);
+  const [csvError, setCsvError] = useState("");
+
+  async function onDownloadCsv() {
+    setCsvBusy(true);
+    setCsvError("");
+    try {
+      const { status, text } = await fetchLeadsCsv(tenantId);
+      if (status !== 200 || text == null) throw new Error(`export-${status}`);
+      const blob = new Blob([text], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ravlink-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("csv export failed", err);
+      setCsvError(t("export.failed"));
+    } finally {
+      setCsvBusy(false);
+    }
+  }
   // Mobile only (CSS-gated): a stage switcher shows one column at a time.
   // Defaults to the first stage that has leads; desktop ignores this state.
-  const firstWithLeads = stages.find((s) => leads.some((l) => l.stage === s.id));
+  const firstWithLeads = stages.find((s) => visibleLeads.some((l) => l.stage === s.id));
   const [mobileStage, setMobileStage] = useState(null);
   const activeMobileStage = mobileStage || (firstWithLeads ? firstWithLeads.id : "new");
 
-  // Drag & drop between stage columns (desktop pointer flow; the dropdown
-  // on each card remains as the fallback and the touch path).
+  // Drag & drop between stage columns (desktop pointer flow; on touch the
+  // detail panel's stage tracker is the move path).
   const [dragLead, setDragLead] = useState(null);
   const [dragOverStage, setDragOverStage] = useState(null);
 
@@ -391,10 +415,11 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
   // Leads whose stage is not in the tenant's list (e.g. the stage was
   // removed elsewhere) still get a column — a lead must never disappear.
   const knownIds = new Set(stages.map((s) => s.id));
-  const orphanStages = [...new Set(leads.map((l) => l.stage).filter((id) => id && !knownIds.has(id)))];
+  const orphanStages = [...new Set(visibleLeads.map((l) => l.stage).filter((id) => id && !knownIds.has(id)))];
 
   function renderColumn(stage, label, isOrphan) {
-    const inStage = leads.filter((l) => l.stage === stage.id);
+    const inStage = visibleLeads.filter((l) => l.stage === stage.id);
+    const staleCount = inStage.filter((l) => isStale(l)).length;
     const isDropTarget = !isOrphan && dragLead && dragOverStage === stage.id && dragLead.stage !== stage.id;
     return (
       <section
@@ -412,21 +437,23 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
         onDrop={isOrphan ? undefined : (e) => handleDrop(e, stage)}
       >
         <header className="board-col-head">
-          <span className="board-col-title">
-            {!isOrphan && <span className="stage-dot" style={{ background: stageColor(stage.id, stages) }} />}
-            {label}
-          </span>
-          <span className="count">{inStage.length}</span>
+          <div className="board-col-head-main">
+            <span className="board-col-title">
+              {!isOrphan && <span className="stage-dot" style={{ background: stageColor(stage.id, stages) }} />}
+              {label}
+            </span>
+            <span className="count">{inStage.length}</span>
+          </div>
+          {staleCount > 0 && (
+            <div className="board-stale-note">{t("board.staleNote", { count: staleCount })}</div>
+          )}
         </header>
         <div className="board-col-body">
           {inStage.map((lead) => (
             <LeadCard
               key={lead.id}
               lead={lead}
-              tenantId={tenantId}
-              actorName={actorName}
               onOpen={onOpen}
-              stages={stages}
               dragging={Boolean(dragLead && dragLead.id === lead.id)}
               onDragBegin={setDragLead}
               onDragFinish={() => {
@@ -435,7 +462,15 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
               }}
             />
           ))}
-          {inStage.length === 0 && <div className="board-empty">{t("board.noLeads")}</div>}
+          {inStage.length === 0 && (
+            onQuickAdd ? (
+              <button type="button" className="board-empty-add" onClick={onQuickAdd}>
+                {t("board.addToStage")}
+              </button>
+            ) : (
+              <div className="board-empty">{t("board.noLeads")}</div>
+            )
+          )}
         </div>
       </section>
     );
@@ -443,9 +478,33 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
 
   return (
     <div className="board-wrap">
+      <SetupChecklist tenantId={tenantId} leads={leads} scoring={scoring} tenantInfo={tenantInfo} />
+      <div className="board-toolbar">
+        <div className="board-score-chips" role="group" aria-label={t("board.scoreFilter")}>
+          {[
+            { id: "all", label: t("board.scoreAll") },
+            { id: "A", label: t("board.scoreA") },
+            { id: "B", label: t("board.scoreB") },
+          ].map((chip) => (
+            <button
+              key={chip.id}
+              type="button"
+              className={`board-filter-chip${scoreFilter === chip.id ? " active" : ""}`}
+              aria-pressed={scoreFilter === chip.id}
+              onClick={() => setScoreFilter(chip.id)}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="btn btn-small" onClick={onDownloadCsv} disabled={csvBusy}>
+          {t("export.csvDownload")}
+        </button>
+        {csvError && <span className="board-csv-error">{csvError}</span>}
+      </div>
       <div className="board-switcher" role="tablist" aria-label={t("board.pipelineAria")}>
         {stages.map((stage) => {
-          const count = leads.filter((l) => l.stage === stage.id).length;
+          const count = visibleLeads.filter((l) => l.stage === stage.id).length;
           return (
             <button
               key={stage.id}
@@ -469,14 +528,6 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
       <div className="board">
         {stages.map((stage) => renderColumn(stage, stage.label, false))}
         {orphanStages.map((id) => renderColumn({ id }, t("board.unknownStage", { id }), true))}
-        <section className="board-col board-add-col">
-          <button className="board-add-btn" onClick={() => setShowManager(true)}>
-            ⚙ {t("board.stagesButton")}
-          </button>
-          <button className="board-add-btn" onClick={() => setShowScoring(true)}>
-            ⚙ {t("scoring.title")}
-          </button>
-        </section>
       </div>
 
       {showManager && (

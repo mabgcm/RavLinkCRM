@@ -20,6 +20,11 @@
  *   6. `WhatsApp handoff: {intent} {detail}`          (WhatsApp bot)
  *   7. `WhatsApp consultation booked. Problem: {problem}. Preferred:
  *      {preferred}. Alternative: {alternative}`       (WhatsApp bot)
+ *   8. `Follow-up sent: {sequence} step {n} (email).` and
+ *      `Follow-up task created: {sequence} step {n}.` (followupSweep)
+ *   9. `Follow-up: {sequence} step {n}`               (task titles)
+ *  10. `Email sent: {subject}`                        (sendLeadEmail;
+ *      the subject is the user's own text and passes through)
  *
  * Patterns 6–7 are the Rav Link WhatsApp bot's fixed English templates
  * (ravlink-whatsapp-bot/bot/poll.py crm_intake.send calls). Only the
@@ -47,6 +52,10 @@ const OPT_OUT_EN = "Marked as opted out. No further outreach.";
 const RE_WA_HANDOFF = /^WhatsApp handoff: (.*)$/s;
 const RE_WA_BOOKED =
   /^WhatsApp consultation booked\. Problem: (.*?)\. Preferred: (.*?)\. Alternative: (.*)$/s;
+const RE_FOLLOWUP_SENT = /^Follow-up sent: (.+) step (\d+) \(email\)\.$/;
+const RE_FOLLOWUP_TASK = /^Follow-up task created: (.+) step (\d+)\.$/;
+const RE_FOLLOWUP_TITLE = /^Follow-up: (.+) step (\d+)$/;
+const RE_EMAIL_SENT = /^Email sent: (.*)$/s;
 
 // The stored English next-step defaults (exact strings).
 const NEXT_STEP_A = "Call back within 15 min (business hours)";
@@ -64,6 +73,11 @@ const PACKS = {
     whatsappHandoff: (rest) => `WhatsApp yönlendirmesi: ${rest}`,
     whatsappBooked: (problem, preferred, alternative) =>
       `WhatsApp görüşmesi ayarlandı. Sorun: ${problem}. Tercih edilen: ${preferred}. Alternatif: ${alternative}`,
+    followupSent: (seq, n) => `Takip gönderildi: ${seq} adım ${n} (e-posta).`,
+    followupTask: (seq, n) => `Takip görevi oluşturuldu: ${seq} adım ${n}.`,
+    followupTitle: (seq, n) => `Takip: ${seq} adım ${n}`,
+    emailSent: (subject) => `E-posta gönderildi: ${subject}`,
+    seqLabels: { "no-response": "cevapsız", "no-show": "randevuya gelmedi", proposal: "teklif", "won-review": "yorum isteği" },
     aUser: "bir kullanıcı",
     nextSteps: {
       [NEXT_STEP_A]: "15 dk içinde geri ara (mesai saatleri)",
@@ -82,6 +96,11 @@ const PACKS = {
     whatsappHandoff: (rest) => `Derivación de WhatsApp: ${rest}`,
     whatsappBooked: (problem, preferred, alternative) =>
       `Consulta de WhatsApp reservada. Problema: ${problem}. Preferido: ${preferred}. Alternativa: ${alternative}`,
+    followupSent: (seq, n) => `Seguimiento enviado: ${seq} paso ${n} (correo).`,
+    followupTask: (seq, n) => `Tarea de seguimiento creada: ${seq} paso ${n}.`,
+    followupTitle: (seq, n) => `Seguimiento: ${seq} paso ${n}`,
+    emailSent: (subject) => `Correo enviado: ${subject}`,
+    seqLabels: { "no-response": "sin respuesta", "no-show": "no se presentó", proposal: "propuesta", "won-review": "solicitud de reseña" },
     aUser: "un usuario",
     nextSteps: {
       [NEXT_STEP_A]: "Devolver la llamada en 15 min (horario laboral)",
@@ -100,6 +119,11 @@ const PACKS = {
     whatsappHandoff: (rest) => `Transfert WhatsApp : ${rest}`,
     whatsappBooked: (problem, preferred, alternative) =>
       `Consultation WhatsApp réservée. Problème : ${problem}. Préféré : ${preferred}. Alternative : ${alternative}`,
+    followupSent: (seq, n) => `Relance envoyée : ${seq} étape ${n} (e-mail).`,
+    followupTask: (seq, n) => `Tâche de relance créée : ${seq} étape ${n}.`,
+    followupTitle: (seq, n) => `Relance : ${seq} étape ${n}`,
+    emailSent: (subject) => `E-mail envoyé : ${subject}`,
+    seqLabels: { "no-response": "sans réponse", "no-show": "absent au rendez-vous", proposal: "proposition", "won-review": "demande d'avis" },
     aUser: "un utilisateur",
     nextSteps: {
       [NEXT_STEP_A]: "Rappeler dans les 15 min (heures ouvrables)",
@@ -118,6 +142,11 @@ const PACKS = {
     whatsappHandoff: (rest) => `Encaminhamento do WhatsApp: ${rest}`,
     whatsappBooked: (problem, preferred, alternative) =>
       `Consulta pelo WhatsApp agendada. Problema: ${problem}. Preferido: ${preferred}. Alternativa: ${alternative}`,
+    followupSent: (seq, n) => `Acompanhamento enviado: ${seq} etapa ${n} (e-mail).`,
+    followupTask: (seq, n) => `Tarefa de acompanhamento criada: ${seq} etapa ${n}.`,
+    followupTitle: (seq, n) => `Acompanhamento: ${seq} etapa ${n}`,
+    emailSent: (subject) => `E-mail enviado: ${subject}`,
+    seqLabels: { "no-response": "sem resposta", "no-show": "não compareceu", proposal: "proposta", "won-review": "pedido de avaliação" },
     aUser: "um usuário",
     nextSteps: {
       [NEXT_STEP_A]: "Retornar a ligação em 15 min (horário comercial)",
@@ -136,6 +165,11 @@ const PACKS = {
     whatsappHandoff: (rest) => `تحويل واتساب: ${rest}`,
     whatsappBooked: (problem, preferred, alternative) =>
       `تم حجز استشارة واتساب. المشكلة: ${problem}. المفضل: ${preferred}. البديل: ${alternative}`,
+    followupSent: (seq, n) => `تم إرسال المتابعة: ${seq} الخطوة ${n} (بريد إلكتروني).`,
+    followupTask: (seq, n) => `تم إنشاء مهمة متابعة: ${seq} الخطوة ${n}.`,
+    followupTitle: (seq, n) => `متابعة: ${seq} الخطوة ${n}`,
+    emailSent: (subject) => `تم إرسال البريد: ${subject}`,
+    seqLabels: { "no-response": "بدون رد", "no-show": "لم يحضر", proposal: "عرض", "won-review": "طلب تقييم" },
     aUser: "مستخدم",
     nextSteps: {
       [NEXT_STEP_A]: "معاودة الاتصال خلال 15 دقيقة (ساعات العمل)",
@@ -154,6 +188,11 @@ const PACKS = {
     whatsappHandoff: (rest) => `Передача из WhatsApp: ${rest}`,
     whatsappBooked: (problem, preferred, alternative) =>
       `Консультация WhatsApp забронирована. Проблема: ${problem}. Предпочтительно: ${preferred}. Альтернатива: ${alternative}`,
+    followupSent: (seq, n) => `Отправлено напоминание: ${seq}, шаг ${n} (e-mail).`,
+    followupTask: (seq, n) => `Создана задача напоминания: ${seq}, шаг ${n}.`,
+    followupTitle: (seq, n) => `Напоминание: ${seq}, шаг ${n}`,
+    emailSent: (subject) => `Письмо отправлено: ${subject}`,
+    seqLabels: { "no-response": "нет ответа", "no-show": "неявка", proposal: "предложение", "won-review": "запрос отзыва" },
     aUser: "пользователь",
     nextSteps: {
       [NEXT_STEP_A]: "Перезвонить в течение 15 мин (в рабочее время)",
@@ -171,6 +210,11 @@ const PACKS = {
     whatsappHandoff: (rest) => `WhatsApp转接：${rest}`,
     whatsappBooked: (problem, preferred, alternative) =>
       `已预约WhatsApp咨询。问题：${problem}。首选：${preferred}。备选：${alternative}`,
+    followupSent: (seq, n) => `已发送跟进：${seq} 第${n}步（邮件）。`,
+    followupTask: (seq, n) => `已创建跟进任务：${seq} 第${n}步。`,
+    followupTitle: (seq, n) => `跟进：${seq} 第${n}步`,
+    emailSent: (subject) => `已发送邮件：${subject}`,
+    seqLabels: { "no-response": "无回复", "no-show": "未赴约", proposal: "提案", "won-review": "评价请求" },
     aUser: "一位用户",
     nextSteps: {
       [NEXT_STEP_A]: "15分钟内回电（工作时间）",
@@ -233,6 +277,20 @@ export function translateSummary(summary, lang, helpers = {}) {
 
   m = summary.match(RE_WA_BOOKED);
   if (m) return pack.whatsappBooked(m[1], m[2], m[3]);
+
+  const seqLabel = (id) => (pack.seqLabels && pack.seqLabels[id]) || id;
+
+  m = summary.match(RE_FOLLOWUP_SENT);
+  if (m) return pack.followupSent(seqLabel(m[1]), m[2]);
+
+  m = summary.match(RE_FOLLOWUP_TASK);
+  if (m) return pack.followupTask(seqLabel(m[1]), m[2]);
+
+  m = summary.match(RE_FOLLOWUP_TITLE);
+  if (m) return pack.followupTitle(seqLabel(m[1]), m[2]);
+
+  m = summary.match(RE_EMAIL_SENT);
+  if (m) return pack.emailSent(m[1]);
 
   return summary;
 }

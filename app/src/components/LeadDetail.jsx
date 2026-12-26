@@ -6,8 +6,10 @@ import {
 import {
   subscribeActivities, subscribeCalls, fetchTranscript, fetchTranslations,
   addNote, markOptOut, moveStage, updateLead, deleteLead, fmtDateTime,
+  sendLeadEmail,
 } from "../lib/leads";
 import { useLang, labelOr, LANGUAGES } from "../lib/i18n";
+import { uxT } from "../lib/i18nUx";
 import { translateReason } from "../lib/reasonI18n";
 import { translateSummary, translateNextStep } from "../lib/summaryI18n";
 import { shouldAutoTranslateSummary, shouldAutoTranslateLeadSummary } from "../lib/callSummaryI18n";
@@ -28,10 +30,17 @@ function Row({ label, children }) {
  * moves the lead to that stage.
  */
 function StageTracker({ stages, currentId, onMove }) {
-  const { t } = useLang();
+  const { t: baseT, lang } = useLang();
+  const t = uxT(baseT, lang);
   const idx = stages.findIndex((s) => s.id === currentId);
   if (idx < 0) return null;
   return (
+    <>
+    {/* Mobile-only summary (CSS-gated): the full tracker collapses to
+        "3/6 · {label}" on small screens. */}
+    <div className="stage-tracker-summary">
+      {t("detail.stageSummary", { current: idx + 1, total: stages.length, label: stages[idx].label })}
+    </div>
     <div className="stage-tracker" role="tablist" aria-label={t("detail.trackerAria")}>
       {stages.map((s, i) => {
         const state = i < idx ? "done" : i === idx ? "current" : "todo";
@@ -50,6 +59,35 @@ function StageTracker({ stages, currentId, onMove }) {
         );
       })}
     </div>
+    </>
+  );
+}
+
+/**
+ * Collapsible detail section (P0): the heading is a <button> with a
+ * ▸/▾ chevron; content renders only while open. Contact & consent and
+ * the danger zone start closed; the activity timeline starts open.
+ */
+function CollapsibleSection({ title, defaultOpen = false, className = "", children }) {
+  const { t: baseT, lang } = useLang();
+  const t = uxT(baseT, lang);
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className={className}>
+      <h3>
+        <button
+          type="button"
+          className="section-toggle"
+          aria-expanded={open}
+          aria-label={open ? t("detail.collapseSection") : t("detail.expandSection")}
+          onClick={() => setOpen(!open)}
+        >
+          <span>{title}</span>
+          <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+        </button>
+      </h3>
+      {open && children}
+    </section>
   );
 }
 
@@ -349,7 +387,8 @@ function conversationIdOf(activity, call) {
 }
 
 export default function LeadDetail({ lead, tenantId, actorName, onClose, stages = STAGES }) {
-  const { t, lang } = useLang();
+  const { t: baseT, lang } = useLang();
+  const t = uxT(baseT, lang);
 
   // Stored score reasons are composed server-side in English from a fixed
   // vocabulary — translate them at display time (see lib/reasonI18n.js).
@@ -447,9 +486,44 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
     await updateLead(tenantId, lead.id, { lossReason: value });
   }
 
+  // Email compose (F3 front end) — lives in the contact section.
+  const [mailSubject, setMailSubject] = useState("");
+  const [mailBody, setMailBody] = useState("");
+  const [mailState, setMailState] = useState("idle"); // idle|sending|sent|not-configured|no-email|error
+  const [mailOpen, setMailOpen] = useState(true);
+
+  async function onSendMail(e) {
+    e.preventDefault();
+    if (!mailSubject.trim() || !mailBody.trim() || mailState === "sending") return;
+    setMailState("sending");
+    try {
+      const { status, body } = await sendLeadEmail(
+        tenantId, lead.id, mailSubject.trim(), mailBody.trim()
+      );
+      if (status === 200) {
+        // Success: note shown, form closed. The server writes the
+        // timeline activity; the subscription surfaces it below.
+        setMailState("sent");
+        setMailOpen(false);
+        setMailSubject("");
+        setMailBody("");
+      } else if (status === 501) {
+        setMailState("not-configured");
+      } else if (status === 400 && body && body.error === "lead_has_no_email") {
+        setMailState("no-email");
+      } else {
+        setMailState("error");
+      }
+    } catch (err) {
+      console.error("send lead email failed", err);
+      setMailState("error");
+    }
+  }
+
   return (
     <div className="detail-overlay" onClick={onClose}>
       <div className="detail-panel" onClick={(e) => e.stopPropagation()}>
+        <div className="detail-sticky">
         <header className="detail-head">
           <div className="detail-title">
             <Avatar name={lead.name} businessName={lead.businessName} size={44} />
@@ -468,6 +542,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
           currentId={lead.stage}
           onMove={(stageId) => moveStage(tenantId, lead, stageId, actorName)}
         />
+        </div>
 
         <div className="detail-grid">
           <section>
@@ -551,8 +626,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             )}
           </section>
 
-          <section>
-            <h3>{t("detail.contactConsent")}</h3>
+          <CollapsibleSection title={t("detail.contactConsent")} defaultOpen={false}>
             <Row label={t("detail.phone")}>{lead.phone}</Row>
             <Row label={t("detail.email")}>{lead.email}</Row>
             <Row label={t("detail.language")}>{labelOr(t, `leadLang.${String(lead.language || "").toUpperCase()}`, lead.language)}</Row>
@@ -574,17 +648,68 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                 <button className="btn btn-danger btn-small" onClick={() => setConfirmingOptOut(true)}>{t("detail.markOptOut")}</button>
               )}
             </Row>
-            <Row label={t("detail.deleteLabel")}>
-              <button className="btn btn-danger btn-small" onClick={askDelete}>
-                {t("detail.deleteLead")}
-              </button>{" "}
-              <span className="timeline-sub">{t("detail.deleteNote")}</span>
-            </Row>
-          </section>
+            <div className="mail-compose">
+              <h4>{t("mail.title")}</h4>
+              {!lead.email ? (
+                <p className="timeline-sub">{t("mail.noEmail")}</p>
+              ) : mailState === "sent" && !mailOpen ? (
+                <p className="mail-note mail-note-ok">{t("mail.sent")}</p>
+              ) : (
+                <form onSubmit={onSendMail}>
+                  <label>
+                    {t("mail.subject")}
+                    <input
+                      value={mailSubject}
+                      onChange={(e) => setMailSubject(e.target.value)}
+                      placeholder={t("mail.subjectPlaceholder")}
+                    />
+                  </label>
+                  <label>
+                    {t("mail.body")}
+                    <textarea
+                      rows={5}
+                      value={mailBody}
+                      onChange={(e) => setMailBody(e.target.value)}
+                      placeholder={t("mail.bodyPlaceholder")}
+                    />
+                  </label>
+                  {/* Outlined (btn), NOT primary: the panel's one filled
+                      primary button stays "Add note" (P0 rule). */}
+                  <button className="btn" type="submit" disabled={mailState === "sending"}>
+                    {mailState === "sending" ? t("mail.sending") : t("mail.send")}
+                  </button>
+                </form>
+              )}
+              {mailState === "not-configured" && <p className="mail-note">{t("mail.notConfigured")}</p>}
+              {mailState === "no-email" && <p className="mail-note">{t("mail.noEmail")}</p>}
+              {mailState === "error" && <p className="mail-note mail-note-error">{t("mail.failed")}</p>}
+            </div>
+          </CollapsibleSection>
         </div>
 
-        <section className="timeline">
-          <h3>{t("detail.activity")}</h3>
+        <CollapsibleSection title={t("detail.activity")} defaultOpen className="timeline">
+          {(lead.score || lead.summary || lead.nextStep) && (
+            <div className="detail-auto-summary">
+              <div className="detail-auto-summary-title">{t("detail.autoSummary")}</div>
+              <div>
+                <span className={`badge badge-${(lead.score || "B").toLowerCase()}`}>{lead.score || "B"}</span>{" "}
+                {showReason(lead.scoreReason)}
+              </div>
+              {lead.summary && (
+                <div>
+                  <SummaryBody
+                    tenantId={tenantId}
+                    text={(lead.summary || "").split(/(?<=[.!?])\s+/)[0]}
+                    patternText={showSummary((lead.summary || "").split(/(?<=[.!?])\s+/)[0])}
+                    autoEligible={shouldAutoTranslateLeadSummary(lead, calls, lang)}
+                  />
+                </div>
+              )}
+              {lead.nextStep && (
+                <div>→ {t("card.next")} {translateNextStep(lead.nextStep, lang)}</div>
+              )}
+            </div>
+          )}
           <form className="note-form" onSubmit={onAddNote}>
             <input
               placeholder={t("detail.notePlaceholder")}
@@ -626,7 +751,18 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             })}
             {activities.length === 0 && <li className="timeline-empty">{t("detail.noActivity")}</li>}
           </ul>
-        </section>
+        </CollapsibleSection>
+
+        <div className="detail-danger-wrap">
+          <CollapsibleSection title={t("detail.dangerZone")} defaultOpen={false}>
+            <Row label={t("detail.deleteLabel")}>
+              <button className="btn btn-danger btn-small" onClick={askDelete}>
+                {t("detail.deleteLead")}
+              </button>{" "}
+              <span className="timeline-sub">{t("detail.deleteNote")}</span>
+            </Row>
+          </CollapsibleSection>
+        </div>
       </div>
 
       {confirmingOptOut && (

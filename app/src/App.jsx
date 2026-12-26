@@ -2,12 +2,15 @@ import React, { useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { auth, db } from "./firebase-config";
-import { subscribeLeads, subscribeTenantStages, subscribeTenantScoring, saveUserLanguage } from "./lib/leads";
+import { subscribeLeads, subscribeTenantStages, subscribeTenantScoring, subscribeTenantInfo, saveUserLanguage } from "./lib/leads";
 import { STAGES } from "./lib/constants";
 import { LangContext, LANGUAGES, LANGUAGE_IDS, DEFAULT_LANGUAGE, translate, LanguageSwitcher } from "./lib/i18n";
 import Login from "./components/Login";
 import PipelineBoard from "./components/PipelineBoard";
 import LeadList from "./components/LeadList";
+import TodayView from "./components/TodayView";
+import ReportsView from "./components/ReportsView";
+import CalendarView from "./components/CalendarView";
 import LeadDetail from "./components/LeadDetail";
 import LeadForm from "./components/LeadForm";
 
@@ -56,7 +59,10 @@ export default function App() {
   const [leads, setLeads] = useState([]);
   const [tenantStages, setTenantStages] = useState(null);
   const [tenantScoring, setTenantScoring] = useState(null);
-  const [view, setView] = useState("board");
+  const [tenantInfo, setTenantInfo] = useState(null);
+  const [view, setView] = useState("today");
+  const [leadsLoaded, setLeadsLoaded] = useState(false);
+  const [deepLinkHandled, setDeepLinkHandled] = useState(false);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState(null);
   const [showForm, setShowForm] = useState(false);
@@ -133,12 +139,36 @@ export default function App() {
 
   useEffect(() => {
     if (!tenantId) return;
-    const unsub = subscribeLeads(tenantId, setLeads, (err) => {
-      console.error(err);
-      setLoadError("leads");
-    });
+    const unsub = subscribeLeads(
+      tenantId,
+      (data) => {
+        setLeads(data);
+        setLeadsLoaded(true);
+      },
+      (err) => {
+        console.error(err);
+        setLoadError("leads");
+      }
+    );
     return unsub;
   }, [tenantId]);
+
+  // Deep link: notification emails link to the panel as ?lead=<id>.
+  // Once the leads have loaded, open that lead's detail exactly once.
+  useEffect(() => {
+    if (deepLinkHandled || !leadsLoaded) return;
+    let leadId = null;
+    try {
+      leadId = new URLSearchParams(window.location.search).get("lead");
+    } catch {
+      leadId = null;
+    }
+    setDeepLinkHandled(true);
+    if (!leadId) return;
+    const lead = leads.find((l) => l.id === leadId);
+    if (lead) setSelected(lead);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leadsLoaded, deepLinkHandled]);
 
   useEffect(() => {
     if (!tenantId) return;
@@ -152,6 +182,14 @@ export default function App() {
     if (!tenantId) return;
     const unsub = subscribeTenantScoring(tenantId, setTenantScoring, (err) =>
       console.error("tenant scoring subscription failed", err)
+    );
+    return unsub;
+  }, [tenantId]);
+
+  useEffect(() => {
+    if (!tenantId) return;
+    const unsub = subscribeTenantInfo(tenantId, setTenantInfo, (err) =>
+      console.error("tenant info subscription failed", err)
     );
     return unsub;
   }, [tenantId]);
@@ -211,6 +249,9 @@ export default function App() {
             <span className="brand-name">Rav Link <span>CRM</span></span>
           </div>
           <nav className="side-nav">
+            <button className={view === "today" ? "active" : ""} onClick={() => setView("today")}>
+              <span className="nav-ico">◉</span> {t("nav.today")}
+            </button>
             <button className={view === "board" ? "active" : ""} onClick={() => setView("board")}>
               <span className="nav-ico">▦</span> {t("nav.pipeline")}
               <span className="nav-count">{leads.length}</span>
@@ -218,6 +259,12 @@ export default function App() {
             <button className={view === "list" ? "active" : ""} onClick={() => setView("list")}>
               <span className="nav-ico">☰</span> {t("nav.allLeads")}
               <span className="nav-count">{leads.length}</span>
+            </button>
+            <button className={view === "reports" ? "active" : ""} onClick={() => setView("reports")}>
+              <span className="nav-ico">▥</span> {t("nav.reports")}
+            </button>
+            <button className={view === "calendar" ? "active" : ""} onClick={() => setView("calendar")}>
+              <span className="nav-ico">▤</span> {t("nav.calendar")}
             </button>
           </nav>
           <div className="sidebar-foot">
@@ -230,7 +277,17 @@ export default function App() {
         <div className="content">
           <header className="page-head">
             <div className="page-title">
-              <h1>{view === "board" ? t("nav.pipeline") : t("nav.allLeads")}</h1>
+              <h1>
+                {t(
+                  {
+                    today: "nav.today",
+                    board: "nav.pipeline",
+                    list: "nav.allLeads",
+                    reports: "nav.reports",
+                    calendar: "nav.calendar",
+                  }[view] || "nav.today"
+                )}
+              </h1>
               <p className="muted">
                 {t("leadsCount", { filtered: filtered.length, total: leads.length })}
                 {search.trim() ? t("leadsFilteredSuffix") : ""}
@@ -248,7 +305,10 @@ export default function App() {
           </header>
 
           <main className="main">
-            {view === "board" ? (
+            {view === "today" && (
+              <TodayView leads={filtered} tenantId={tenantId} actorName={actorName} onOpen={setSelected} />
+            )}
+            {view === "board" && (
               <PipelineBoard
                 leads={filtered}
                 tenantId={tenantId}
@@ -256,10 +316,15 @@ export default function App() {
                 onOpen={setSelected}
                 stages={stages}
                 scoring={tenantScoring}
+                tenantInfo={tenantInfo}
+                onQuickAdd={() => setShowForm(true)}
               />
-            ) : (
+            )}
+            {view === "list" && (
               <LeadList leads={filtered} onOpen={setSelected} stages={stages} />
             )}
+            {view === "reports" && <ReportsView leads={filtered} stages={stages} />}
+            {view === "calendar" && <CalendarView leads={filtered} onOpen={setSelected} />}
           </main>
         </div>
 

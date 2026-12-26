@@ -10,6 +10,8 @@ import {
   orderBy,
   limit,
   getDocs,
+  getDoc,
+  setDoc,
   onSnapshot,
   serverTimestamp,
 } from "firebase/firestore";
@@ -114,6 +116,81 @@ export async function fetchTranslations(tenantId, texts, targetLang) {
 }
 
 /**
+ * Send an email to one lead via the sendLeadEmail function (F3 front end).
+ * Same ID-token POST pattern as fetchTranslations. Returns { status, body }:
+ * 200 = sent (the server also writes the timeline activity, which the
+ * detail panel picks up through its subscription); 501 = email sending
+ * is not configured on the server yet; 400 with body.error ===
+ * "lead_has_no_email" = the lead has no email address.
+ */
+export async function sendLeadEmail(tenantId, leadId, subject, body) {
+  const user = auth.currentUser;
+  if (!user) throw new Error("not-signed-in");
+  const token = await user.getIdToken();
+  const res = await fetch(`${FUNCTIONS_BASE}/sendLeadEmail`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ tenant: tenantId, leadId, subject, body }),
+  });
+  let parsed = null;
+  try {
+    parsed = await res.json();
+  } catch {
+    // non-JSON response — body stays null, caller keys off status
+  }
+  return { status: res.status, body: parsed };
+}
+
+/**
+ * Download the tenant's leads as CSV from the exportLeads function (F10
+ * front end). Same ID-token pattern. Returns { status, text } — text is
+ * the CSV body on 200 and null otherwise (501 = not configured yet).
+ */
+export async function fetchLeadsCsv(tenantId) {
+  const user = auth.currentUser;
+  if (!user) throw new Error("not-signed-in");
+  const token = await user.getIdToken();
+  const url =
+    `${FUNCTIONS_BASE}/exportLeads?type=leads` +
+    `&tenant=${encodeURIComponent(tenantId)}`;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (res.status !== 200) return { status: res.status, text: null };
+  return { status: res.status, text: await res.text() };
+}
+
+/**
+ * Tenant setup-checklist state (F9): tenants/{tenantId}/settings/setup
+ * holds { dismissed, done: { <stepId>: true } }. The generic tenant
+ * subcollection rule lets members read/write it. Absent doc → a fresh,
+ * not-dismissed, nothing-done state.
+ */
+export function subscribeSetupState(tenantId, onData, onError) {
+  return onSnapshot(
+    doc(db, "tenants", tenantId, "settings", "setup"),
+    (snap) => {
+      const data = snap.exists() ? snap.data() : {};
+      onData({
+        dismissed: Boolean(data.dismissed),
+        done: data.done && typeof data.done === "object" ? data.done : {},
+      });
+    },
+    onError
+  );
+}
+
+/** Merge-save setup-checklist state (pass only the fields that change). */
+export async function saveSetupState(tenantId, state) {
+  await setDoc(
+    doc(db, "tenants", tenantId, "settings", "setup"),
+    state,
+    { merge: true }
+  );
+}
+
+/**
  * Dedup check — same rule as the server intake (plan §2.4):
  * search phoneKey first, then emailKey. Returns the existing lead or null.
  */
@@ -164,6 +241,7 @@ export async function createLead(tenantId, form, actorName) {
     score: form.score || "B",
     scoreReason: form.scoreReason || "",
     stage: "new",
+    stageSince: now,
     appointmentAt: null,
     appointmentLink: "",
     nextStep: form.nextStep || "First contact",
@@ -241,6 +319,27 @@ export async function saveTenantScoring(tenantId, scoring) {
 }
 
 /**
+ * The tenant's business profile fields (serviceAreas / services) from the
+ * tenant doc — read-only for members (console-managed). Used by the setup
+ * checklist to auto-verify its "business profile" step.
+ */
+export function subscribeTenantInfo(tenantId, onData, onError) {
+  return onSnapshot(
+    doc(db, "tenants", tenantId),
+    (snap) =>
+      onData(
+        snap.exists()
+          ? {
+              serviceAreas: snap.data().serviceAreas || null,
+              services: snap.data().services || null,
+            }
+          : null
+      ),
+    onError
+  );
+}
+
+/**
  * Save the signed-in user's panel language on their own users/{uid} doc.
  * Rules allow a user to update ONLY the `language` field of their own doc.
  */
@@ -267,7 +366,9 @@ export async function reassignStageLeads(tenantId, fromStage, toStage) {
 }
 
 export async function moveStage(tenantId, lead, stage, actorName) {
-  const fields = { stage };
+  // stageSince drives the follow-up automation's per-stage clocks
+  // (functions/lib/followups.js); every stage change restarts them.
+  const fields = { stage, stageSince: serverTimestamp() };
   if (stage === "lost" && !lead.lossReason) fields.lossReason = "Other";
   await updateLead(tenantId, lead.id, fields);
   await addActivity(tenantId, lead.id, {

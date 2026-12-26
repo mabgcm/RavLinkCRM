@@ -247,3 +247,24 @@ test("every non-English pack covers the opt-out summary and next-step defaults",
     assert.equal(translateSummary("Ring Ayşe on Tuesday", lang, helpers), "Ring Ayşe on Tuesday");
   }
 });
+
+test("follow-up automation summaries and task titles translate in every pack", () => {
+  for (const lang of ["tr", "es", "fr", "pt", "ar", "ru", "zh"]) {
+    const sent = translateSummary("Follow-up sent: no-response step 2 (email).", lang, helpers);
+    assert.notEqual(sent, "Follow-up sent: no-response step 2 (email).", `${lang} followup sent`);
+    assert.ok(sent.includes("2"), `${lang} followup sent keeps the step number`);
+    const task = translateSummary("Follow-up task created: proposal step 3.", lang, helpers);
+    assert.notEqual(task, "Follow-up task created: proposal step 3.", `${lang} followup task`);
+    const title = translateSummary("Follow-up: won-review step 1", lang, helpers);
+    assert.notEqual(title, "Follow-up: won-review step 1", `${lang} followup title`);
+    // The email subject is the user's own text — only the prefix localizes.
+    const mail = translateSummary("Email sent: Spring offer for you", lang, helpers);
+    assert.ok(mail.includes("Spring offer for you"), `${lang} email subject passes through`);
+    assert.notEqual(mail, "Email sent: Spring offer for you", `${lang} email prefix localized`);
+  }
+  // English (no pack) returns the stored string unchanged.
+  assert.equal(
+    translateSummary("Follow-up sent: no-show step 1 (email).", "en", helpers),
+    "Follow-up sent: no-show step 1 (email)."
+  );
+});
