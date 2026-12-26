@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { appointmentsByDay, buildMonth, shiftMonth, dayKey } from "../lib/calendar";
 import { toDate, subscribeCalendarSync, saveCalendarSync } from "../lib/leads";
-import { calendarFeedUrl, newCalendarToken } from "../lib/calendarSync";
+import {
+  calendarFeedUrl,
+  appleSubscribeUrl,
+  googleSubscribeUrl,
+  newCalendarToken,
+} from "../lib/calendarSync";
 import { useLang, intlLocale } from "../lib/i18n";
 import Avatar from "./Avatar";
 
@@ -191,21 +196,37 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
               <p className="today-note">{sync.enabled ? t("sync.active") : t("sync.paused")}</p>
               {sync.enabled && (
                 <>
-                  <label className="sync-url-label">{t("sync.urlLabel")}</label>
-                  <div className="sync-url-row">
-                    <input
-                      ref={urlRef}
-                      className="sync-url"
-                      readOnly
-                      value={feedUrl}
-                      onFocus={(e) => e.target.select()}
-                    />
-                    <button className="btn btn-small" onClick={copyUrl}>
-                      {copied ? t("sync.copied") : t("sync.copy")}
-                    </button>
+                  <div className="sync-subscribe-actions">
+                    <a
+                      className="btn btn-primary"
+                      href={googleSubscribeUrl(tenantId, sync.token)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {t("sync.addGoogle")}
+                    </a>
+                    <a className="btn btn-primary" href={appleSubscribeUrl(tenantId, sync.token)}>
+                      {t("sync.addApple")}
+                    </a>
                   </div>
-                  <p className="today-note">{t("sync.googleHelp")}</p>
-                  <p className="today-note">{t("sync.appleHelp")}</p>
+                  <details className="sync-manual">
+                    <summary>{t("sync.manualToggle")}</summary>
+                    <label className="sync-url-label">{t("sync.urlLabel")}</label>
+                    <div className="sync-url-row">
+                      <input
+                        ref={urlRef}
+                        className="sync-url"
+                        readOnly
+                        value={feedUrl}
+                        onFocus={(e) => e.target.select()}
+                      />
+                      <button className="btn btn-small" onClick={copyUrl}>
+                        {copied ? t("sync.copied") : t("sync.copy")}
+                      </button>
+                    </div>
+                    <p className="today-note">{t("sync.googleHelp")}</p>
+                    <p className="today-note">{t("sync.appleHelp")}</p>
+                  </details>
                 </>
               )}
               <div className="sync-actions">

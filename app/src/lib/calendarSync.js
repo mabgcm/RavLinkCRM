@@ -55,6 +55,28 @@ export function calendarFeedUrl(tenantId, token) {
   );
 }
 
+/**
+ * One-tap subscribe links for the feed (the simple path — no copying
+ * the URL into settings):
+ *   - Apple: the same feed over webcal://; iOS/macOS hand it to the
+ *     Calendar app, which asks "Subscribe?" once.
+ *   - Google: calendar.google.com's add-by-URL deep link (?cid=<feed>)
+ *     opens the owner's Google Calendar with the feed prefilled; one
+ *     "Add calendar" confirmation finishes it.
+ * "" until a token exists.
+ */
+export function appleSubscribeUrl(tenantId, token) {
+  const url = calendarFeedUrl(tenantId, token);
+  return url ? url.replace(/^https:/, "webcal:") : "";
+}
+
+export function googleSubscribeUrl(tenantId, token) {
+  const url = calendarFeedUrl(tenantId, token);
+  return url
+    ? `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(url)}`
+    : "";
+}
+
 /** UTC basic format (YYYYMMDDTHHMMSSZ) shared by both quick actions. */
 export function formatBasicUtc(ms) {
   const d = new Date(ms);

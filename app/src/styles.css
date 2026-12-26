@@ -686,6 +686,10 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 .sync-url { flex: 1; min-width: 0; font-size: 12.5px; color: var(--slate); }
 .sync-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 .sync-warn { color: var(--red); font-size: 13px; flex-basis: 100%; }
+.sync-subscribe-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+.sync-manual { margin-top: 2px; }
+.sync-manual summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--royal); padding: 4px 0 8px; }
+.sync-manual .sync-url-label { margin-top: 2px; }
 
 @media (max-width: 720px) {
   .today-view, .reports-view, .calendar-view { max-width: 100%; }

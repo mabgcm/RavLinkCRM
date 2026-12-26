@@ -11,6 +11,8 @@ import {
   normalizeCalendarSync,
   newCalendarToken,
   calendarFeedUrl,
+  appleSubscribeUrl,
+  googleSubscribeUrl,
   formatBasicUtc,
   appointmentEvent,
   googleCalendarTemplateUrl,
@@ -63,6 +65,17 @@ test("calendarFeedUrl: needs both tenant and token, encodes both", () => {
     calendarFeedUrl("ravlink", "a b&c"),
     `${FUNCTIONS_BASE}/calendarFeed?tenant=ravlink&token=a%20b%26c`
   );
+});
+
+test("one-tap subscribe URLs wrap the feed URL", () => {
+  const feed = calendarFeedUrl("ravlink", "tok123");
+  assert.equal(appleSubscribeUrl("ravlink", "tok123"), feed.replace(/^https:/, "webcal:"));
+  assert.equal(
+    googleSubscribeUrl("ravlink", "tok123"),
+    `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(feed)}`,
+  );
+  assert.equal(appleSubscribeUrl("", ""), "");
+  assert.equal(googleSubscribeUrl("", ""), "");
 });
 
 test("formatBasicUtc renders the Google/ICS basic format", () => {
