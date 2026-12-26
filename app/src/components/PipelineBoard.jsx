@@ -1,11 +1,12 @@
 import React, { useState } from "react";
 import { STAGES, DEFAULT_SCORING, makeStageId, serviceLabel, sourceLabel, stageColor } from "../lib/constants";
 import { leadAge, moveStage, saveTenantStages, saveTenantScoring, reassignStageLeads, toDate, fetchLeadsCsv } from "../lib/leads";
-import { useLang, labelOr } from "../lib/i18n";
+import { useLang, labelOr, intlLocale } from "../lib/i18n";
 import { uxT } from "../lib/i18nUx";
 import { translateNextStep } from "../lib/summaryI18n";
 import Avatar from "./Avatar";
 import SetupChecklist from "./SetupChecklist";
+import StageMovePrompt from "./StageMovePrompt";
 
 const CLOSED_STAGES = new Set(["won", "lost"]);
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -66,7 +67,19 @@ export function LeadCard({ lead, onOpen, dragging, onDragBegin, onDragFinish }) 
       <div className="lead-card-meta">
         {labelOr(t, `service.${lead.service}`, serviceLabel(lead.service))} · {lead.area || "—"}
       </div>
-      {lead.nextStep && <div className="lead-card-next">→ {t("card.next")} {translateNextStep(lead.nextStep, lang)}</div>}
+      {lead.nextStep && (
+        <div className="lead-card-next">
+          → {t("card.next")} {translateNextStep(lead.nextStep, lang)}
+          {toDate(lead.nextStepAt) ? (
+            <span className="lead-card-next-date">
+              {" · "}
+              {toDate(lead.nextStepAt).toLocaleDateString(intlLocale(lang), { timeZone: "America/Toronto" })}
+            </span>
+          ) : (
+            <span className="lead-card-next-date muted"> · {t("card.noDate")}</span>
+          )}
+        </div>
+      )}
       <div className="lead-card-foot">
         <span className="source-chip">{labelOr(t, `source.${lead.source}`, sourceLabel(lead.source))}</span>
         <span className="lead-card-age">{leadAge(lead.createdAt, lang)}</span>
@@ -398,6 +411,11 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
   const [dragLead, setDragLead] = useState(null);
   const [dragOverStage, setDragOverStage] = useState(null);
 
+  // A drop does not move immediately: it opens the stage-move prompt
+  // (next step + date for the new stage). Save moves with the step,
+  // Skip moves only, Cancel leaves the lead where it was.
+  const [pendingDrop, setPendingDrop] = useState(null);
+
   function handleDrop(e, stage) {
     e.preventDefault();
     const id = e.dataTransfer.getData("text/plain") || (dragLead && dragLead.id);
@@ -405,7 +423,15 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
     setDragLead(null);
     setDragOverStage(null);
     if (lead && lead.stage !== stage.id) {
-      moveStage(tenantId, lead, stage.id, actorName);
+      setPendingDrop({ lead, stage });
+    }
+  }
+
+  async function confirmDrop(patch) {
+    const pending = pendingDrop;
+    setPendingDrop(null);
+    if (pending) {
+      await moveStage(tenantId, pending.lead, pending.stage.id, actorName, patch || null);
     }
   }
 
@@ -478,7 +504,13 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
 
   return (
     <div className="board-wrap">
-      <SetupChecklist tenantId={tenantId} leads={leads} scoring={scoring} tenantInfo={tenantInfo} />
+      <SetupChecklist
+        tenantId={tenantId}
+        leads={leads}
+        scoring={scoring}
+        tenantInfo={tenantInfo}
+        stages={stages}
+      />
       <div className="board-toolbar">
         <div className="board-score-chips" role="group" aria-label={t("board.scoreFilter")}>
           {[
@@ -543,6 +575,15 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
           tenantId={tenantId}
           scoring={scoring}
           onClose={() => setShowScoring(false)}
+        />
+      )}
+      {pendingDrop && (
+        <StageMovePrompt
+          lead={pendingDrop.lead}
+          stage={pendingDrop.stage}
+          onSave={(patch) => confirmDrop(patch)}
+          onSkip={() => confirmDrop(null)}
+          onCancel={() => setPendingDrop(null)}
         />
       )}
     </div>

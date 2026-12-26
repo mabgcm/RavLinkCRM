@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { subscribeSetupState, saveSetupState } from "../lib/leads";
 import { useLang } from "../lib/i18n";
 import { uxT } from "../lib/i18nUx";
+import { shouldAutoStartWizard } from "../lib/setupWizard";
+import SetupWizard from "./SetupWizard";
 
 function hasItems(v) {
   if (Array.isArray(v)) return v.length > 0;
@@ -24,11 +26,25 @@ function hasItems(v) {
  *
  * Progress + dismissal persist in tenants/{tenantId}/settings/setup
  * ({ dismissed, done: {} }). Hidden once dismissed or fully done.
+ *
+ * The strip also hosts the first-run setup wizard (SetupWizard): it
+ * auto-starts once for a fresh tenant (lib/setupWizard decides) and
+ * can be (re)opened from the strip's button at any time — progress is
+ * kept in the same setup doc, so an unfinished wizard leaves the strip
+ * showing whatever is still missing.
  */
-export default function SetupChecklist({ tenantId, leads = [], scoring = null, tenantInfo = null }) {
+export default function SetupChecklist({
+  tenantId,
+  leads = [],
+  scoring = null,
+  tenantInfo = null,
+  stages = null,
+}) {
   const { t: baseT, lang } = useLang();
   const t = uxT(baseT, lang);
   const [state, setState] = useState(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const autoTriedRef = useRef(false);
 
   useEffect(() => {
     if (!tenantId) return undefined;
@@ -38,7 +54,31 @@ export default function SetupChecklist({ tenantId, leads = [], scoring = null, t
     return unsub;
   }, [tenantId]);
 
-  if (!tenantId || !state || state.dismissed) return null;
+  // First-run trigger: once the setup state AND the tenant info have
+  // both loaded, a fresh tenant with a never-opened wizard opens it
+  // automatically — exactly once per session (the wizard's own
+  // in-progress record prevents any later auto-start).
+  useEffect(() => {
+    if (autoTriedRef.current || !state || !tenantInfo) return;
+    autoTriedRef.current = true;
+    if (shouldAutoStartWizard({ setupState: state, tenantInfo, scoring })) {
+      setWizardOpen(true);
+    }
+  }, [state, tenantInfo, scoring]);
+
+  const wizardEl =
+    wizardOpen && tenantId && state ? (
+      <SetupWizard
+        tenantId={tenantId}
+        tenantInfo={tenantInfo}
+        scoring={scoring}
+        stages={stages}
+        setupState={state}
+        onClose={() => setWizardOpen(false)}
+      />
+    ) : null;
+
+  if (!tenantId || !state || state.dismissed) return wizardEl;
 
   const doneMap = state.done || {};
   const steps = [];
@@ -78,7 +118,7 @@ export default function SetupChecklist({ tenantId, leads = [], scoring = null, t
   });
 
   const doneCount = steps.filter((s) => s.done).length;
-  if (steps.length > 0 && doneCount === steps.length) return null;
+  if (steps.length > 0 && doneCount === steps.length) return wizardEl;
 
   async function markDone(id) {
     try {
@@ -105,6 +145,13 @@ export default function SetupChecklist({ tenantId, leads = [], scoring = null, t
         </span>
         <button
           type="button"
+          className="btn btn-small"
+          onClick={() => setWizardOpen(true)}
+        >
+          {t("setup.wizardStart")}
+        </button>
+        <button
+          type="button"
           className="btn btn-ghost btn-small setup-dismiss"
           onClick={dismiss}
           aria-label={t("setup.dismiss")}
@@ -128,6 +175,7 @@ export default function SetupChecklist({ tenantId, leads = [], scoring = null, t
           </li>
         ))}
       </ol>
+      {wizardEl}
     </div>
   );
 }

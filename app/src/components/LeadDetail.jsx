@@ -1,19 +1,20 @@
 import React, { useEffect, useState } from "react";
 import {
-  STAGES, OWNERS, LOSS_REASONS,
+  STAGES, OWNERS, LOSS_REASONS, SERVICES, SOURCES, SERVICE_AREAS, TIMING_OPTIONS,
   serviceLabel, sourceLabel, timingLabel, stageColor,
 } from "../lib/constants";
 import {
   subscribeActivities, subscribeCalls, fetchTranscript, fetchTranslations,
-  addNote, markOptOut, moveStage, updateLead, deleteLead, fmtDateTime,
-  sendLeadEmail,
+  addNote, markOptOut, moveStage, editLead, deleteLead, fmtDateTime,
+  leadDateInputValue, toDate, sendLeadEmail,
 } from "../lib/leads";
-import { useLang, labelOr, LANGUAGES } from "../lib/i18n";
+import { useLang, labelOr, LANGUAGES, intlLocale } from "../lib/i18n";
 import { uxT } from "../lib/i18nUx";
 import { translateReason } from "../lib/reasonI18n";
 import { translateSummary, translateNextStep } from "../lib/summaryI18n";
 import { shouldAutoTranslateSummary, shouldAutoTranslateLeadSummary } from "../lib/callSummaryI18n";
 import Avatar from "./Avatar";
+import StageMovePrompt from "./StageMovePrompt";
 
 function Row({ label, children }) {
   return (
@@ -50,7 +51,7 @@ function StageTracker({ stages, currentId, onMove }) {
             role="tab"
             aria-selected={state === "current"}
             className={`stage-step stage-step-${state}`}
-            style={state === "current" ? { background: stageColor(s.id, stages), borderColor: stageColor(s.id, stages) } : undefined}
+            style={state === "current" ? { background: stageColor(s.id, stages), borderColor: stageColor(s.id, stages), ...(s.id === "nurture" ? { color: "#6B3A00" } : {}) } : undefined}
             onClick={() => state !== "current" && onMove(s.id)}
             title={state === "current" ? s.label : t("detail.moveToTitle", { label: s.label })}
           >
@@ -405,6 +406,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
       const s = stages.find((x) => x.id === id);
       return s ? s.label : labelOr(t, `stage.${id}`, id);
     },
+    fieldLabel: (key) => labelOr(t, `field.${key}`, key),
   };
   const showSummary = (summary) => translateSummary(summary, lang, summaryHelpers);
   // Actor is a person's display name (data) except for two sentinels.
@@ -420,6 +422,91 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
   // translation back over the stored default.
   const [nextStepDirty, setNextStepDirty] = useState(false);
   const [lossReason, setLossReason] = useState(lead.lossReason || "");
+
+  // ---- Full edit form: every stored field editable after the fact.
+  // The form holds RAW input values; lib/leadEdit.js (via leads.js
+  // editLead) converts, diffs and writes only what changed, then drops
+  // an "edited" activity naming the changed fields. Stage is NOT part
+  // of the form — it stays on moveStage (stage tracker + select),
+  // which owns the stageSince clocks and the stage_change activity.
+  const [editing, setEditing] = useState(false);
+  const [editForm, setEditForm] = useState(null);
+  const [editError, setEditError] = useState("");
+  const [editNote, setEditNote] = useState("");
+  const [editBusy, setEditBusy] = useState(false);
+
+  function formFromLead(l) {
+    return {
+      name: l.name || "",
+      businessName: l.businessName || "",
+      phone: l.phone || "",
+      email: l.email || "",
+      service: l.service || "",
+      area: l.area || "",
+      timing: l.timing || "unknown",
+      decisionMaker:
+        l.decisionMaker === true ? "true"
+        : l.decisionMaker === false ? "false"
+        : l.decisionMaker === "access" ? "access" : "",
+      budgetSignal: l.budgetSignal || "unknown",
+      urgency: l.urgency || "normal",
+      score: l.score || "B",
+      scoreReason: l.scoreReason || "",
+      source: l.source || "",
+      sourceDetail: l.sourceDetail || "",
+      owner: l.owner || "Unassigned",
+      nextStep: l.nextStep || "",
+      nextStepAt: leadDateInputValue(l.nextStepAt),
+      language: l.language || "EN",
+      consentBasis: l.consentBasis || "",
+      marketingConsent: Boolean(l.marketingConsent),
+      summary: l.summary || "",
+      lossReason: l.lossReason || "",
+    };
+  }
+
+  function startEdit() {
+    setEditForm(formFromLead(lead));
+    setEditError("");
+    setEditNote("");
+    setEditing(true);
+  }
+
+  const setField = (k) => (e) => {
+    const v = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+    setEditForm((f) => ({ ...f, [k]: v }));
+  };
+
+  async function saveEdit(e) {
+    e.preventDefault();
+    if (!editForm.name.trim()) return setEditError(t("form.nameRequired"));
+    setEditBusy(true);
+    setEditError("");
+    setEditNote("");
+    try {
+      const { changed } = await editLead(tenantId, lead, editForm, actorName);
+      if (!changed.length) {
+        setEditNote(t("edit.noChanges"));
+      } else {
+        setEditing(false);
+      }
+    } catch (err) {
+      console.error("edit lead failed", err);
+      setEditError(t("edit.failed"));
+    } finally {
+      setEditBusy(false);
+    }
+  }
+
+  /** Quick single-field editors (owner select, loss reason, next-step
+      save) go through the same diff + "edited" activity path. */
+  async function quickEdit(patch) {
+    try {
+      await editLead(tenantId, lead, { ...formFromLead(lead), ...patch }, actorName);
+    } catch (err) {
+      console.error("quick edit failed", err);
+    }
+  }
 
   useEffect(() => {
     const unsub = subscribeActivities(tenantId, lead.id, setActivities, (err) =>
@@ -477,13 +564,30 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
   }
 
   async function saveNextStep() {
-    await updateLead(tenantId, lead.id, { nextStep });
+    await quickEdit({ nextStep });
     setNextStepDirty(false);
+  }
+
+  // ---- Stage-move prompt: a stage change first asks for the next
+  // step toward the new stage + its date (StageMovePrompt). Save moves
+  // WITH the step, Skip moves only, Cancel stays. Both the tracker and
+  // the stage select route through here.
+  const [pendingStage, setPendingStage] = useState(null);
+
+  function requestMove(stageId) {
+    if (!stageId || stageId === lead.stage) return;
+    setPendingStage(stages.find((s) => s.id === stageId) || { id: stageId, label: stageId });
+  }
+
+  async function confirmMove(patch) {
+    const target = pendingStage;
+    setPendingStage(null);
+    if (target) await moveStage(tenantId, lead, target.id, actorName, patch || null);
   }
 
   async function saveLossReason(value) {
     setLossReason(value);
-    await updateLead(tenantId, lead.id, { lossReason: value });
+    await quickEdit({ lossReason: value });
   }
 
   // Email compose (F3 front end) — lives in the contact section.
@@ -540,13 +644,157 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
         <StageTracker
           stages={stages}
           currentId={lead.stage}
-          onMove={(stageId) => moveStage(tenantId, lead, stageId, actorName)}
+          onMove={requestMove}
         />
         </div>
 
         <div className="detail-grid">
+          {editing ? (
+          <form className="lead-edit-form" onSubmit={saveEdit}>
+            {editError && <div className="form-error span2">{editError}</div>}
+            {editNote && <div className="muted span2">{editNote}</div>}
+            <label>{t("form.name")}<input value={editForm.name} onChange={setField("name")} required /></label>
+            <label>{t("form.businessName")}<input value={editForm.businessName} onChange={setField("businessName")} /></label>
+            <label>{t("form.phone")}<input value={editForm.phone} onChange={setField("phone")} placeholder="+1 …" /></label>
+            <label>{t("form.email")}<input type="email" value={editForm.email} onChange={setField("email")} /></label>
+            <label>
+              {t("form.service")}
+              <select value={editForm.service} onChange={setField("service")}>
+                <option value="">{t("selectPlaceholder")}</option>
+                {editForm.service && !SERVICES.some((s) => s.id === editForm.service) && (
+                  <option value={editForm.service}>{editForm.service}</option>
+                )}
+                {SERVICES.map((s) => (
+                  <option key={s.id} value={s.id}>{labelOr(t, `service.${s.id}`, s.label)}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t("form.area")}
+              <select value={editForm.area} onChange={setField("area")}>
+                <option value="">{t("selectPlaceholder")}</option>
+                {editForm.area && !SERVICE_AREAS.includes(editForm.area) && (
+                  <option value={editForm.area}>{editForm.area}</option>
+                )}
+                {SERVICE_AREAS.map((a) => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t("field.source")}
+              <select value={editForm.source} onChange={setField("source")}>
+                <option value="">{t("selectPlaceholder")}</option>
+                {editForm.source && !SOURCES.some((s) => s.id === editForm.source) && (
+                  <option value={editForm.source}>{editForm.source}</option>
+                )}
+                {SOURCES.map((s) => (
+                  <option key={s.id} value={s.id}>{labelOr(t, `source.${s.id}`, s.label)}</option>
+                ))}
+              </select>
+            </label>
+            <label>{t("form.sourceDetail")}<input value={editForm.sourceDetail} onChange={setField("sourceDetail")} /></label>
+            <label>
+              {t("form.timing")}
+              <select value={editForm.timing} onChange={setField("timing")}>
+                {TIMING_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>{labelOr(t, `timing.${opt.id}`, opt.label)}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t("form.decisionMaker")}
+              <select value={editForm.decisionMaker} onChange={setField("decisionMaker")}>
+                <option value="">{t("form.unknown")}</option>
+                <option value="true">{t("yes")}</option>
+                <option value="access">{t("detail.hasAccess")}</option>
+                <option value="false">{t("no")}</option>
+              </select>
+            </label>
+            <label>
+              {t("form.budgetSignal")}
+              <select value={editForm.budgetSignal} onChange={setField("budgetSignal")}>
+                <option value="unknown">{t("form.unknown")}</option>
+                <option value="yes">{t("form.budgetYes")}</option>
+                <option value="range">{t("form.budgetRange")}</option>
+                <option value="no">{t("form.budgetNo")}</option>
+              </select>
+            </label>
+            <label>
+              {t("form.urgency")}
+              <select value={editForm.urgency} onChange={setField("urgency")}>
+                <option value="normal">{t("form.urgencyNormal")}</option>
+                <option value="soon">{t("form.urgencySoon")}</option>
+                <option value="urgent">{t("form.urgencyUrgent")}</option>
+              </select>
+            </label>
+            <label>
+              {t("form.score")}
+              <select value={editForm.score} onChange={setField("score")}>
+                {["A", "B", "C"].map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t("form.owner")}
+              <select value={editForm.owner} onChange={setField("owner")}>
+                {OWNERS.map((o) => (
+                  <option key={o} value={o}>{o === "Unassigned" ? t("detail.unassigned") : o}</option>
+                ))}
+              </select>
+            </label>
+            <label className="span2">{t("form.scoreReason")}<input value={editForm.scoreReason} onChange={setField("scoreReason")} placeholder={t("form.scoreReasonPlaceholder")} /></label>
+            <label className="span2">{t("form.needSummary")}<textarea rows={3} value={editForm.summary} onChange={setField("summary")} /></label>
+            <label>{t("form.nextStep")}<input value={editForm.nextStep} onChange={setField("nextStep")} /></label>
+            <label>{t("field.nextStepAt")}<input type="date" value={editForm.nextStepAt} onChange={setField("nextStepAt")} /></label>
+            <label>
+              {t("form.language")}
+              <select value={editForm.language} onChange={setField("language")}>
+                <option value="EN">{t("leadLang.EN")}</option>
+                <option value="TR">{t("leadLang.TR")}</option>
+              </select>
+            </label>
+            <label>
+              {t("detail.consentBasis")}
+              <select value={editForm.consentBasis} onChange={setField("consentBasis")}>
+                <option value="">{t("selectPlaceholder")}</option>
+                {editForm.consentBasis && !["reply", "express-marketing"].includes(editForm.consentBasis) && (
+                  <option value={editForm.consentBasis}>{editForm.consentBasis}</option>
+                )}
+                <option value="reply">{t("consent.reply")}</option>
+                <option value="express-marketing">{t("consent.express-marketing")}</option>
+              </select>
+            </label>
+            {lead.stage === "lost" && (
+              <label>
+                {t("detail.lossReason")}
+                <select value={editForm.lossReason} onChange={setField("lossReason")}>
+                  <option value="">{t("selectPlaceholder")}</option>
+                  {LOSS_REASONS.map((r) => (
+                    <option key={r} value={r}>{labelOr(t, `loss.${r}`, r)}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="checkbox span2">
+              <input type="checkbox" checked={editForm.marketingConsent} onChange={setField("marketingConsent")} />
+              {t("form.marketingConsentLabel")}
+            </label>
+            <div className="form-actions span2">
+              <button className="btn" type="button" onClick={() => setEditing(false)}>{t("cancel")}</button>
+              <button className="btn btn-primary" type="submit" disabled={editBusy}>
+                {editBusy ? t("saving") : t("save")}
+              </button>
+            </div>
+          </form>
+          ) : (
+          <>
           <section>
-            <h3>{t("detail.lead")}</h3>
+            <div className="detail-section-head">
+              <h3>{t("detail.lead")}</h3>
+              <button type="button" className="btn btn-small" onClick={startEdit}>{t("detail.edit")}</button>
+            </div>
             <Row label={t("detail.score")}>
               <span className={`badge badge-${(lead.score || "B").toLowerCase()}`}>{lead.score || "B"}</span>{" "}
               {showReason(lead.scoreReason)}
@@ -554,7 +802,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             <Row label={t("detail.stage")}>
               <select
                 value={lead.stage}
-                onChange={(e) => moveStage(tenantId, lead, e.target.value, actorName)}
+                onChange={(e) => requestMove(e.target.value)}
               >
                 {!stages.some((s) => s.id === lead.stage) && (
                   <option value={lead.stage}>{lead.stage}</option>
@@ -584,7 +832,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             <Row label={t("detail.owner")}>
               <select
                 value={lead.owner || "Unassigned"}
-                onChange={(e) => updateLead(tenantId, lead.id, { owner: e.target.value })}
+                onChange={(e) => quickEdit({ owner: e.target.value })}
               >
                 {OWNERS.map((o) => (
                   <option key={o} value={o}>{o === "Unassigned" ? t("detail.unassigned") : o}</option>
@@ -613,6 +861,15 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                 <button className="btn btn-small" onClick={saveNextStep}>{t("save")}</button>
               </span>
             </Row>
+            {(lead.nextStep || lead.nextStepAt) && (
+              <Row label={t("field.nextStepAt")}>
+                {toDate(lead.nextStepAt) ? (
+                  toDate(lead.nextStepAt).toLocaleDateString(intlLocale(lang), { timeZone: "America/Toronto" })
+                ) : (
+                  <span className="muted">{t("detail.nextStepNoDate")}</span>
+                )}
+              </Row>
+            )}
             {lead.appointmentAt && <Row label={t("detail.appointment")}>{fmtDateTime(lead.appointmentAt, lang)}</Row>}
             {lead.appointmentLink && (
               <Row label={t("detail.calendar")}>
@@ -685,6 +942,8 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
               {mailState === "error" && <p className="mail-note mail-note-error">{t("mail.failed")}</p>}
             </div>
           </CollapsibleSection>
+          </>
+          )}
         </div>
 
         <CollapsibleSection title={t("detail.activity")} defaultOpen className="timeline">
@@ -764,6 +1023,16 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
           </CollapsibleSection>
         </div>
       </div>
+
+      {pendingStage && (
+        <StageMovePrompt
+          lead={lead}
+          stage={pendingStage}
+          onSave={(patch) => confirmMove(patch)}
+          onSkip={() => confirmMove(null)}
+          onCancel={() => setPendingStage(null)}
+        />
+      )}
 
       {confirmingOptOut && (
         <div className="confirm-overlay" onClick={() => setConfirmingOptOut(false)}>

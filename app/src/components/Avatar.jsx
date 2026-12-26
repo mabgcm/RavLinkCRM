@@ -2,15 +2,17 @@ import React from "react";
 
 // Soft pastel tints, picked deterministically per lead so a person keeps
 // the same colour everywhere (Attio/HubSpot-style identity avatars).
+// Hues are drawn from the Relate palette family (royal/cobalt, mint,
+// amber, coral, fog) so identity colour never fights the single accent.
 const TINTS = [
-  ["#E3E9FF", "#3355C8"],
-  ["#FDE8D7", "#9A5B13"],
-  ["#DFF5E3", "#1C6B38"],
-  ["#FBE3F0", "#A12B6E"],
-  ["#E2F2F7", "#166B7E"],
-  ["#EFE7FD", "#5A2BE7"],
-  ["#FDECEA", "#B3261E"],
-  ["#FFF3C4", "#7A5B00"],
+  ["#E3ECFF", "#145AFF"],
+  ["#FFF1DE", "#9A5B13"],
+  ["#E6F9EC", "#0E8A26"],
+  ["#FDECEA", "#D63A2D"],
+  ["#F0F4FE", "#374151"],
+  ["#E8F1FE", "#2563EB"],
+  ["#F1F5F9", "#475569"],
+  ["#FFF6E0", "#7A5B00"],
 ];
 
 export default function Avatar({ name, businessName, size = 34 }) {

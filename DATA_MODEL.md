@@ -20,12 +20,20 @@ One doc per business. Created in the console (or by an admin script), never by t
 | Field | Type | Notes |
 |---|---|---|
 | `name` | string | Business display name, e.g. `"Rav Link Inc."` |
+| `sector` | string | Optional — the business's sector, collected by the setup wizard (display/intake context only) |
 | `serviceAreas` | string[] | Controlled list used by the scoring gate, e.g. `["Toronto","Barrie","Vaughan", …]` |
 | `services` | string[] | Controlled list of sellable service ids (see `app/src/lib/constants.js`) |
 | `stages` | array | Optional — the tenant's custom pipeline columns `[{id, label}]`, edited from the panel's stage manager. Absent/empty → the built-in defaults. Panel members may update ONLY this field and `scoring` (firestore.rules) |
 | `scoring` | map | Optional — the owner's lead-scoring overrides, edited from the panel's Lead scoring dialog. Shape + semantics in the Scoring gate section below. Absent → built-in defaults |
+| `businessHours` | string | Optional — free-text working hours from the setup wizard, e.g. `"Mon–Fri 9:00–18:00"` (display only) |
 | `notifySmsTo` | string (E.164) | Optional override; falls back to function env |
 | `notifyEmailTo` | string | Optional override; falls back to function env |
+| `notifyPrefs` | map | Optional — owner alert preferences from the setup wizard: `{ newLead: bool, nextStep: bool }`. `functions/lib/notify.js` (`notifyAllowed`) skips a kind only when it is explicitly `false`; absent = allowed |
+
+Panel members may update the tenant doc's panel-managed field set —
+`stages`, `scoring`, and the setup-wizard business fields (`name`,
+`sector`, `serviceAreas`, `services`, `businessHours`, `notifySmsTo`,
+`notifyEmailTo`, `notifyPrefs`) — and nothing else (firestore.rules).
 | `createdAt` | timestamp | |
 
 ## `users/{uid}`
@@ -69,7 +77,8 @@ The CRM record. One record per person per tenant, across all channels.
 | `appointmentAt` | timestamp \| null | Booked call/meeting time |
 | `appointmentLink` | string | Calendar event link, if booked |
 | `nextStep` | string | **Required on open leads** — no lead is ownerless |
-| `nextStepAt` | timestamp \| null | When the next step is due |
+| `nextStepAt` | timestamp \| null | When the next step is due (panel writes noon UTC of the picked day; all day math is America/Toronto) |
+| `nextStepNotifiedFor` | string \| null | Toronto `yyyy-mm-dd` the next-step day alert was sent for. The sweep stamps it only after a real send; the panel clears it (null) whenever the step text or date changes, so an edited step re-alerts |
 | `owner` | string | `Matt` \| `Gizem` \| `Unassigned` |
 | `consentBasis` | string | `reply` (implied — they contacted us) \| `express-marketing` \| `none` (CASL record) |
 | `marketingConsent` | bool | CASL marketing consent |
@@ -165,13 +174,28 @@ follow-up sweep (`createdBy: "system"`) when a sequence step needs a human
 | Field | Type | Notes |
 |---|---|---|
 | `leadId` / `leadName` | string | The lead this task belongs to (name denormalized for list rendering) |
-| `kind` | string | The sequence template key (`noresponse1`, `review-request`, …) |
+| `kind` | string | The sequence template key (`noresponse1`, `review-request`, …), or one of the sweep's standing kinds below |
 | `title` | string | Fixed English template `` `Follow-up: {sequence} step {n}` `` — pattern-translated at render by `summaryI18n.js` |
 | `dueAt` | timestamp | |
 | `status` | string | `open` \| `done` |
 | `createdBy` | string | `system` \| user display name |
 | `createdAt` | timestamp | |
 | `doneAt` / `doneBy` | timestamp / string | Set when completed from the panel |
+| `link` | string | Optional — the meeting link on `appointment` tasks; the Today view renders it as a join link |
+| `cancelled` | bool | Optional — set when the sweep closes an `appointment` task because the appointment was cleared |
+
+Two standing task kinds are kept in sync by the follow-up sweep under
+deterministic ids (one per lead, never duplicated):
+
+- `next-step` — id `nextstep-{leadId}-{yyyy-mm-dd}` (Toronto day of
+  `nextStepAt`): created on the day an open lead's next step falls due,
+  titled `` `Next step: {text}` `` (or `Next step due` when the step has
+  no text), `dueAt` = the stored `nextStepAt`.
+- `appointment` — id `appt-{leadId}`: mirrors the lead's booked
+  appointment (`appointmentAt` / `appointmentLink`); `dueAt` = the
+  appointment time, `link` = the meeting link. Rescheduling updates the
+  task in place (reopening it if it was completed); clearing the
+  appointment closes the task with `cancelled: true`.
 
 ## `tenants/{tenantId}/backups/{YYYY-MM}`
 
@@ -190,6 +214,14 @@ done: { stepId: true }, updatedAt }`. Auto-verified steps (business
 profile, scoring, first lead) are derived from tenant data at render; the
 map only carries the owner's manual confirmations and the dismissal.
 
+The same doc carries the setup wizard's progress:
+`wizard: { status: "in-progress" | "completed", step }`, written the
+moment the wizard is opened and on every step transition (pure logic in
+`app/src/lib/setupWizard.js`). No `wizard` key = the wizard has never
+been opened — combined with a fresh (unconfigured) tenant doc, that is
+the first-run auto-start trigger. The wizard's notification and stage
+steps also set `done.notifications` / `done.stages` here.
+
 ## Follow-up automation (`followupSweep`, plan §2.6)
 
 Hourly scheduled sweep (America/Toronto; `FOLLOWUP_ENABLED=false` disables
@@ -202,6 +234,14 @@ everything; a step that would email a lead with no address becomes an
 owner task instead. Won leads get tasks only (review request at +1 day,
 reference request at +30 days). Sends go through Resend; when Resend is
 not configured the step degrades to a task rather than failing.
+
+The same sweep also runs, per lead (pure planners in
+`functions/lib/nextStepDue.js` and `functions/lib/appointmentTask.js`):
+the next-step day alert — when an open lead's `nextStepAt` falls on
+today (Toronto) it creates the `next-step` task and sends the owner the
+SMS + email reminder (lead language EN/TR, panel deep link, meeting
+link when the lead has one), stamping `nextStepNotifiedFor` only after
+a real send — and the appointment-task sync described under Tasks.
 
 ## Email channel
 
