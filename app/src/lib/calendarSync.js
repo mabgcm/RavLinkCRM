@@ -56,6 +56,22 @@ export function calendarFeedUrl(tenantId, token) {
 }
 
 /**
+ * Normalise the tenants/{id}/settings/google doc — the PUBLIC status
+ * of the Google Calendar OAuth connection, written by the functions
+ * (the refresh token itself never reaches the client; it lives in the
+ * server-only googleSecrets collection). Absent doc → not connected.
+ */
+export function normalizeGoogleSync(data) {
+  const d = data && typeof data === "object" ? data : {};
+  return {
+    connected: d.connected === true,
+    email: typeof d.email === "string" ? d.email : "",
+    lastSyncAtMs: timeMs(d.lastSyncAt),
+    lastSyncError: typeof d.lastSyncError === "string" ? d.lastSyncError : "",
+  };
+}
+
+/**
  * One-tap subscribe links for the feed (the simple path — no copying
  * the URL into settings):
  *   - Apple: the same feed over webcal://; iOS/macOS hand it to the

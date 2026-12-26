@@ -19,7 +19,7 @@ import { db, auth } from "../firebase-config";
 import { normalizePhone, normalizeEmail, normalizeBusinessName, normalizeName } from "./normalize";
 import { buildLeadEdit } from "./leadEdit";
 import { planNextStepSave } from "./nextStepPrompt";
-import { normalizeCalendarSync } from "./calendarSync";
+import { normalizeCalendarSync, normalizeGoogleSync } from "./calendarSync";
 import { translate, intlLocale } from "./i18n";
 
 export const leadsCollection = (tenantId) => collection(db, "tenants", tenantId, "leads");
@@ -208,6 +208,62 @@ export function subscribeCalendarSync(tenantId, onData, onError) {
     (snap) => onData(normalizeCalendarSync(snap.exists() ? snap.data() : null)),
     onError
   );
+}
+
+/**
+ * Google Calendar connection status: tenants/{tenantId}/settings/google
+ * holds the public status the functions maintain ({ connected, email,
+ * lastSyncAt, lastSyncError }). Read-only for the panel — connecting,
+ * syncing and disconnecting go through the functions below (the OAuth
+ * refresh token is server-only and never in Firestore client reach).
+ */
+export function subscribeGoogleSync(tenantId, onData, onError) {
+  return onSnapshot(
+    doc(db, "tenants", tenantId, "settings", "google"),
+    (snap) => onData(normalizeGoogleSync(snap.exists() ? snap.data() : null)),
+    onError
+  );
+}
+
+/** Shared ID-token POST to a panel function. Returns { status, body }. */
+async function callPanelFunction(path, tenantId, extraBody = {}) {
+  const user = auth.currentUser;
+  if (!user) throw new Error("not-signed-in");
+  const token = await user.getIdToken();
+  const res = await fetch(`${FUNCTIONS_BASE}/${path}`, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ tenant: tenantId, ...extraBody }),
+  });
+  let body = null;
+  try {
+    body = await res.json();
+  } catch {
+    // non-JSON response — body stays null, caller keys off status
+  }
+  return { status: res.status, body };
+}
+
+/**
+ * Start the Google Calendar OAuth flow: the function returns the
+ * Google consent URL (state-checked server-side); the caller navigates
+ * the browser to it. 501 = OAuth not configured on the server yet.
+ */
+export async function requestGoogleAuthUrl(tenantId) {
+  return callPanelFunction("googleAuthUrl", tenantId);
+}
+
+/** Reconcile the tenant's Google calendar with its leads right now. */
+export async function requestGoogleSyncNow(tenantId) {
+  return callPanelFunction("googleSyncNow", tenantId);
+}
+
+/** Disconnect Google Calendar (stops the sync; the calendar stays). */
+export async function requestGoogleDisconnect(tenantId) {
+  return callPanelFunction("googleDisconnect", tenantId);
 }
 
 /** Merge-save calendar-sync settings (pass only the fields that change). */

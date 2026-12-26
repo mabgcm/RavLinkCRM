@@ -241,6 +241,29 @@ gate: `functions/lib/calendarFeed.js`; panel helpers:
 `app/src/lib/calendarSync.js` (also the lead detail's Google-template
 link and single-event .ics download).
 
+## `tenants/{tenantId}/settings/google` + `googleSecrets/{tenantId}`
+
+Google Calendar connect (OAuth, direct push — the reliable alternative
+to the ICS feed, whose add-by-URL deep link Google does not honour
+consistently). `settings/google` is the PUBLIC status the functions
+maintain and the panel reads: `{ connected, email, calendarId,
+connectedAt, lastSyncAt, lastSyncError, lastSyncSummary }`. The OAuth
+refresh token lives ONLY in the top-level `googleSecrets/{tenantId}`
+doc (`{ refreshToken, email, calendarId, connectedAt }`, plus a
+transient `pendingState` during the consent round-trip) — that
+collection has no Firestore-rules match, so clients are denied by
+default and only the Admin SDK can read it. Scope is
+`calendar.app.created` (+ `openid email`): the CRM creates one
+calendar named "Rav Link CRM" in the owner's Google account and
+reconciles its events against leads with `appointmentAt` (same event
+shape as the ICS feed; events carry `extendedProperties.private.leadId`
++ a content hash). Reconciliation runs on connect, from the panel's
+"sync now" (`googleSyncNow`), and hourly inside `followupSweep`.
+Disconnect deletes the secrets doc and flips `connected` off; the
+created calendar stays in the owner's account. Endpoints:
+`googleAuthUrl` / `googleOAuthCallback` / `googleSyncNow` /
+`googleDisconnect`; logic: `functions/lib/googleCalendar.js`.
+
 ## Follow-up automation (`followupSweep`, plan §2.6)
 
 Hourly scheduled sweep (America/Toronto; `FOLLOWUP_ENABLED=false` disables

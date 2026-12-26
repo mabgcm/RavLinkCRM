@@ -13,6 +13,7 @@ import {
   calendarFeedUrl,
   appleSubscribeUrl,
   googleSubscribeUrl,
+  normalizeGoogleSync,
   formatBasicUtc,
   appointmentEvent,
   googleCalendarTemplateUrl,
@@ -76,6 +77,25 @@ test("one-tap subscribe URLs wrap the feed URL", () => {
   );
   assert.equal(appleSubscribeUrl("", ""), "");
   assert.equal(googleSubscribeUrl("", ""), "");
+});
+
+test("normalizeGoogleSync: absent doc is a clean disconnected state", () => {
+  assert.deepEqual(normalizeGoogleSync(null), {
+    connected: false,
+    email: "",
+    lastSyncAtMs: null,
+    lastSyncError: "",
+  });
+  const on = normalizeGoogleSync({
+    connected: true,
+    email: "owner@example.com",
+    lastSyncAt: new Date(APPT_MS),
+    lastSyncError: "boom",
+  });
+  assert.equal(on.connected, true);
+  assert.equal(on.email, "owner@example.com");
+  assert.equal(on.lastSyncAtMs, APPT_MS);
+  assert.equal(on.lastSyncError, "boom");
 });
 
 test("formatBasicUtc renders the Google/ICS basic format", () => {

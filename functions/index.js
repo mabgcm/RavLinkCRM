@@ -11,6 +11,12 @@
  *   GET  /calendarFeed?tenant=&token=        ICS subscription feed for
  *                                            Google/Apple Calendar (per-
  *                                            tenant token, settings doc)
+ *   POST /googleAuthUrl                      Panel: start Google Calendar
+ *                                            OAuth (ID token) → consent URL
+ *   GET  /googleOAuthCallback                OAuth redirect target; stores
+ *                                            the refresh token (googleSecrets)
+ *   POST /googleSyncNow                      Panel: reconcile now (ID token)
+ *   POST /googleDisconnect                   Panel: disconnect (ID token)
  *   GET  /health
  *   GET|POST /getTranscript?tenant=&conversationId=   Panel transcript fetch
  *   POST /translateContent                   Panel conversation translation
@@ -47,6 +53,12 @@ const { getFollowupTemplate } = require("./lib/followupTemplates");
 const { extractEmailIntake } = require("./lib/emailExtract");
 const { leadsToCsv, callsToCsv, chunkText } = require("./lib/exportCsv");
 const { buildCalendarFeed, checkFeedAccess } = require("./lib/calendarFeed");
+const {
+  buildAuthUrl,
+  createGoogleClient,
+  runGoogleSync,
+} = require("./lib/googleCalendar");
+const nodeCrypto = require("node:crypto");
 const {
   webhookSecretFor,
   verifyRequestSignature,
@@ -646,6 +658,177 @@ exports.calendarFeed = onRequest({ region: REGION, cors: true }, async (req, res
  * actions per tenant per run; one bad lead never stops the sweep, and
  * logs carry ids only — never names, addresses or message content.
  */
+/**
+ * Google Calendar connect (lib/googleCalendar.js) — OAuth credentials
+ * come from the functions env (GOOGLE_OAUTH_CLIENT_ID /
+ * GOOGLE_OAUTH_CLIENT_SECRET, set in Cloud Shell, never in code). The
+ * refresh token is stored in googleSecrets/{tenantId} — a top-level
+ * collection with no Firestore-rules match, so no client can read it;
+ * the panel sees only the status doc tenants/{id}/settings/google.
+ */
+const PANEL_BASE_URL = "https://crm.ravlink.ca";
+
+function googleOAuthConfig() {
+  const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+  if (!clientId || !clientSecret) return null;
+  const project = process.env.GCLOUD_PROJECT || "ravlink-crm";
+  return {
+    clientId,
+    clientSecret,
+    redirectUri: `https://${REGION}-${project}.cloudfunctions.net/googleOAuthCallback`,
+  };
+}
+
+async function setGoogleStatus(tenantId, data, merge = true) {
+  await db.doc(`tenants/${tenantId}/settings/google`).set(data, { merge });
+}
+
+/** Reconcile one connected tenant's Google calendar with its leads. */
+async function syncGoogleForTenant(tenantId) {
+  const cfg = googleOAuthConfig();
+  if (!cfg) throw new Error("oauth-not-configured");
+  const secretSnap = await db.doc(`googleSecrets/${tenantId}`).get();
+  const secrets = secretSnap.exists ? secretSnap.data() : null;
+  if (!secrets || !secrets.refreshToken) throw new Error("not-connected");
+  const client = createGoogleClient(cfg);
+  const leadsSnap = await db.collection(`tenants/${tenantId}/leads`).get();
+  const leads = leadsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  try {
+    const summary = await runGoogleSync({ client, secrets, leads });
+    await setGoogleStatus(tenantId, {
+      connected: true,
+      lastSyncAt: FieldValue.serverTimestamp(),
+      lastSyncError: null,
+      lastSyncSummary: summary,
+    });
+    return summary;
+  } catch (err) {
+    await setGoogleStatus(tenantId, {
+      lastSyncError: String((err && err.message) || err).slice(0, 200),
+    });
+    throw err;
+  }
+}
+
+exports.googleAuthUrl = onRequest({ region: REGION, cors: true }, async (req, res) => {
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "method_not_allowed" });
+    return;
+  }
+  const reqBody = req.body || {};
+  const requestedTenant = (req.query && req.query.tenant) || reqBody.tenant || reqBody.tenantId;
+  const auth = await requireTenantMember(req, res, requestedTenant);
+  if (!auth) return;
+  const cfg = googleOAuthConfig();
+  if (!cfg) {
+    res.status(501).json({ error: "not-configured" });
+    return;
+  }
+  const state = nodeCrypto.randomBytes(16).toString("hex");
+  await db.doc(`googleSecrets/${auth.tenantId}`).set(
+    { pendingState: state, pendingStateAt: FieldValue.serverTimestamp() },
+    { merge: true },
+  );
+  res.status(200).json({ url: buildAuthUrl({ ...cfg, state }) });
+});
+
+exports.googleOAuthCallback = onRequest({ region: REGION, cors: true }, async (req, res) => {
+  const fail = () => res.redirect(302, `${PANEL_BASE_URL}/?google=error`);
+  const code = (req.query && req.query.code) || "";
+  const state = (req.query && req.query.state) || "";
+  const cfg = googleOAuthConfig();
+  if (!cfg || !code || !state || (req.query && req.query.error)) {
+    fail();
+    return;
+  }
+  try {
+    const pendingSnap = await db
+      .collection("googleSecrets")
+      .where("pendingState", "==", state)
+      .limit(1)
+      .get();
+    if (pendingSnap.empty) {
+      fail();
+      return;
+    }
+    const secretDoc = pendingSnap.docs[0];
+    const tenantId = secretDoc.id;
+    const existing = secretDoc.data() || {};
+    const client = createGoogleClient(cfg);
+    const tokens = await client.exchangeCode({ code, redirectUri: cfg.redirectUri });
+    if (!tokens.refreshToken) {
+      console.error("[googleOAuthCallback] no refresh token returned");
+      fail();
+      return;
+    }
+    const email = await client.getUserEmail(tokens.accessToken);
+    let calendarId = existing.calendarId || "";
+    if (!calendarId) {
+      calendarId = await client.createCalendar(tokens.accessToken);
+    }
+    await secretDoc.ref.set({
+      refreshToken: tokens.refreshToken,
+      email,
+      calendarId,
+      connectedAt: FieldValue.serverTimestamp(),
+    });
+    await setGoogleStatus(tenantId, {
+      connected: true,
+      email,
+      calendarId,
+      connectedAt: FieldValue.serverTimestamp(),
+    });
+    try {
+      await syncGoogleForTenant(tenantId);
+    } catch (err) {
+      console.error(`[googleOAuthCallback] initial sync failed for ${tenantId}: ${err.message}`);
+    }
+    res.redirect(302, `${PANEL_BASE_URL}/?google=connected`);
+  } catch (err) {
+    console.error("[googleOAuthCallback] failed:", err.message);
+    fail();
+  }
+});
+
+exports.googleSyncNow = onRequest({ region: REGION, cors: true }, async (req, res) => {
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "method_not_allowed" });
+    return;
+  }
+  const reqBody = req.body || {};
+  const requestedTenant = (req.query && req.query.tenant) || reqBody.tenant || reqBody.tenantId;
+  const auth = await requireTenantMember(req, res, requestedTenant);
+  if (!auth) return;
+  try {
+    const summary = await syncGoogleForTenant(auth.tenantId);
+    res.status(200).json({ ok: true, ...summary });
+  } catch (err) {
+    const status = err.message === "not-connected" ? 400 : 500;
+    res.status(status).json({ error: err.message });
+  }
+});
+
+exports.googleDisconnect = onRequest({ region: REGION, cors: true }, async (req, res) => {
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "method_not_allowed" });
+    return;
+  }
+  const reqBody = req.body || {};
+  const requestedTenant = (req.query && req.query.tenant) || reqBody.tenant || reqBody.tenantId;
+  const auth = await requireTenantMember(req, res, requestedTenant);
+  if (!auth) return;
+  await db.doc(`googleSecrets/${auth.tenantId}`).delete();
+  // The CRM calendar itself stays in the owner's Google account (they
+  // can delete it there); disconnecting only stops the sync.
+  await setGoogleStatus(
+    auth.tenantId,
+    { connected: false, disconnectedAt: FieldValue.serverTimestamp() },
+    false,
+  );
+  res.status(200).json({ ok: true });
+});
+
 exports.followupSweep = onSchedule(
   { schedule: "every 60 minutes", timeZone: "America/Toronto", region: REGION },
   async () => {
@@ -841,6 +1024,27 @@ exports.followupSweep = onSchedule(
       } catch (err) {
         console.error(`[followupSweep] tenant ${tenantId} failed: ${err.message}`);
       }
+    }
+
+    // ---- Google Calendar sync -------------------------------------
+    // Every connected tenant's CRM calendar is reconciled hourly, so
+    // appointments booked/edited since the last run reach the owner's
+    // Google Calendar even without a manual "sync now".
+    try {
+      const secretsSnap = await db.collection("googleSecrets").get();
+      for (const secretDoc of secretsSnap.docs) {
+        const secrets = secretDoc.data() || {};
+        if (!secrets.refreshToken) continue;
+        try {
+          await syncGoogleForTenant(secretDoc.id);
+        } catch (err) {
+          console.error(
+            `[followupSweep] google sync tenant ${secretDoc.id} failed: ${err.message}`,
+          );
+        }
+      }
+    } catch (err) {
+      console.error(`[followupSweep] google sync pass failed: ${err.message}`);
     }
   }
 );

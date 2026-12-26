@@ -1,10 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { appointmentsByDay, buildMonth, shiftMonth, dayKey } from "../lib/calendar";
-import { toDate, subscribeCalendarSync, saveCalendarSync } from "../lib/leads";
+import {
+  toDate,
+  subscribeCalendarSync,
+  saveCalendarSync,
+  subscribeGoogleSync,
+  requestGoogleAuthUrl,
+  requestGoogleSyncNow,
+  requestGoogleDisconnect,
+} from "../lib/leads";
 import {
   calendarFeedUrl,
   appleSubscribeUrl,
-  googleSubscribeUrl,
   newCalendarToken,
 } from "../lib/calendarSync";
 import { useLang, intlLocale } from "../lib/i18n";
@@ -29,11 +36,58 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
   const [confirmingRegen, setConfirmingRegen] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const urlRef = useRef(null);
+  const [google, setGoogle] = useState(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleNote, setGoogleNote] = useState("");
 
   useEffect(() => {
     if (!tenantId) return undefined;
     return subscribeCalendarSync(tenantId, setSync, () => {});
   }, [tenantId]);
+
+  useEffect(() => {
+    if (!tenantId) return undefined;
+    return subscribeGoogleSync(tenantId, setGoogle, () => {});
+  }, [tenantId]);
+
+  async function connectGoogle() {
+    setGoogleBusy(true);
+    setGoogleNote("");
+    try {
+      const { status, body } = await requestGoogleAuthUrl(tenantId);
+      if (status === 200 && body && body.url) {
+        window.location.href = body.url;
+        return;
+      }
+      setGoogleNote(t("sync.googleFailed"));
+    } catch {
+      setGoogleNote(t("sync.googleFailed"));
+    }
+    setGoogleBusy(false);
+  }
+
+  async function syncGoogleNow() {
+    setGoogleBusy(true);
+    setGoogleNote("");
+    try {
+      const { status } = await requestGoogleSyncNow(tenantId);
+      setGoogleNote(status === 200 ? t("sync.googleSynced") : t("sync.googleFailed"));
+    } catch {
+      setGoogleNote(t("sync.googleFailed"));
+    }
+    setGoogleBusy(false);
+  }
+
+  async function disconnectGoogle() {
+    setGoogleBusy(true);
+    setGoogleNote("");
+    try {
+      await requestGoogleDisconnect(tenantId);
+    } catch {
+      setGoogleNote(t("sync.googleFailed"));
+    }
+    setGoogleBusy(false);
+  }
 
   const feedUrl = sync ? calendarFeedUrl(tenantId, sync.token) : "";
 
@@ -187,6 +241,45 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
         <section className="today-card calendar-sync">
           <h2 className="today-card-title">{t("sync.title")}</h2>
           <p className="today-note">{t("sync.intro")}</p>
+          {google && (
+            <div className="sync-google">
+              {!google.connected ? (
+                <>
+                  <p className="today-note">{t("sync.googleIntro")}</p>
+                  <button
+                    className="btn btn-primary"
+                    disabled={googleBusy}
+                    onClick={connectGoogle}
+                  >
+                    {t("sync.googleConnect")}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="today-note">
+                    {t("sync.googleConnected", { email: google.email || "Google" })}
+                  </p>
+                  <p className="today-note">
+                    {google.lastSyncAtMs
+                      ? `${t("sync.googleLastSync")}: ${new Date(google.lastSyncAtMs).toLocaleString(intlLocale(lang), { dateStyle: "medium", timeStyle: "short" })}`
+                      : t("sync.googleNever")}
+                  </p>
+                  {google.lastSyncError && (
+                    <p className="today-note sync-warn">{google.lastSyncError}</p>
+                  )}
+                  <div className="sync-actions">
+                    <button className="btn btn-small" disabled={googleBusy} onClick={syncGoogleNow}>
+                      {t("sync.googleSyncNow")}
+                    </button>
+                    <button className="btn btn-small" disabled={googleBusy} onClick={disconnectGoogle}>
+                      {t("sync.googleDisconnect")}
+                    </button>
+                  </div>
+                </>
+              )}
+              {googleNote && <p className="today-note">{googleNote}</p>}
+            </div>
+          )}
           {!sync.token ? (
             <button className="btn btn-primary" disabled={syncBusy} onClick={enableSync}>
               {t("sync.enable")}
@@ -197,14 +290,6 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
               {sync.enabled && (
                 <>
                   <div className="sync-subscribe-actions">
-                    <a
-                      className="btn btn-primary"
-                      href={googleSubscribeUrl(tenantId, sync.token)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {t("sync.addGoogle")}
-                    </a>
                     <a className="btn btn-primary" href={appleSubscribeUrl(tenantId, sync.token)}>
                       {t("sync.addApple")}
                     </a>
