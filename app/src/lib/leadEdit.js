@@ -23,6 +23,15 @@
  * ("" when unset) — the caller converts the stored Timestamp to that
  * shape. A changed date is returned as a Date at 12:00 UTC so the
  * Toronto calendar day survives the Firestore round-trip.
+ *
+ * `appointmentAt` follows the same string-compare shape but NOT the
+ * noon-UTC rule: an appointment has a real time of day, so the form
+ * value is a "yyyy-mm-ddThh:mm" string in America/Toronto wall-clock
+ * time and a change is stored as the UTC instant that wall-clock time
+ * denotes in Toronto (formDateTime below). The caller converts the
+ * stored Timestamp to the same Toronto string shape
+ * (leads.js leadDateTimeInputValue). An emptied input clears the
+ * appointment (stored null).
  */
 import {
   normalizePhone,
@@ -50,6 +59,8 @@ export const EDITABLE_FIELDS = [
   "owner",
   "nextStep",
   "nextStepAt",
+  "appointmentAt",
+  "appointmentLink",
   "language",
   "consentBasis",
   "marketingConsent",
@@ -72,6 +83,48 @@ function formDate(v) {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+const torontoPartsFmt = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Toronto",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+/** How far Toronto wall clock sits from UTC at instant `ms` (negative west). */
+function torontoOffsetMs(ms) {
+  const parts = {};
+  for (const p of torontoPartsFmt.formatToParts(new Date(ms))) {
+    if (p.type !== "literal") parts[p.type] = p.value;
+  }
+  const wallAsUtc = Date.UTC(
+    +parts.year, +parts.month - 1, +parts.day,
+    +parts.hour % 24, +parts.minute, +parts.second
+  );
+  return wallAsUtc - Math.floor(ms / 1000) * 1000;
+}
+
+/**
+ * "yyyy-mm-ddThh:mm" Toronto wall clock → the stored Date (the UTC
+ * instant that wall-clock time denotes in Toronto). Unlike nextStepAt
+ * there is no noon-UTC anchoring: the entered time IS the appointment
+ * time, kept exactly as typed. Two offset passes settle DST edges
+ * (the offset at the guessed instant can differ from the offset at
+ * the true instant around a spring/fall transition). "" or malformed
+ * input clears the appointment (null).
+ */
+function formDateTime(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v || "");
+  if (!m) return null;
+  const wallAsUtc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  const utc = wallAsUtc - torontoOffsetMs(wallAsUtc - torontoOffsetMs(wallAsUtc));
+  const d = new Date(utc);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 /** Convert one raw form value to its stored shape. */
 function convert(key, form) {
   switch (key) {
@@ -83,6 +136,8 @@ function convert(key, form) {
       return Boolean(form.marketingConsent);
     case "nextStepAt":
       return formDate(str(form.nextStepAt));
+    case "appointmentAt":
+      return formDateTime(str(form.appointmentAt));
     default:
       return str(form[key]);
   }
@@ -97,6 +152,8 @@ function currentValue(key, current) {
       return Boolean(current.marketingConsent);
     case "nextStepAt":
       return str(current.nextStepAt); // compared as a date string below
+    case "appointmentAt":
+      return str(current.appointmentAt); // compared as a datetime string below
     case "name":
       return normalizeName(current.name);
     default:
@@ -109,10 +166,13 @@ export function buildLeadEdit(current, form) {
   const changed = [];
 
   for (const key of EDITABLE_FIELDS) {
-    if (key === "nextStepAt") {
-      // Dates compare as yyyy-mm-dd strings; only a real change writes.
-      if (str(form.nextStepAt) !== str(current.nextStepAt)) {
-        fields.nextStepAt = formDate(str(form.nextStepAt));
+    if (key === "nextStepAt" || key === "appointmentAt") {
+      // Dates compare as input strings (yyyy-mm-dd / yyyy-mm-ddThh:mm);
+      // only a real change writes, converted by the field's own rule.
+      if (str(form[key]) !== str(current[key])) {
+        fields[key] = key === "nextStepAt"
+          ? formDate(str(form.nextStepAt))
+          : formDateTime(str(form.appointmentAt));
         changed.push(key);
       }
       continue;

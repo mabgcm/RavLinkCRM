@@ -44,12 +44,43 @@ async function loadTenantConfig(db, tenantId) {
  *   raw intake: { name, businessName, phone, email, area, service, timing,
  *   decisionMaker, budgetSignal, summary, language, urgency, complaint,
  *   sourceDetail, marketingConsent, transcriptUrl, recordingUrl,
+ *   appointmentAt, appointmentLink,
  *   elevenLabsConversationId, durationSec, transcriptTurns, flags,
  *   sourceContent } — sourceContent is the channel's raw material
  *   (WhatsApp thread / form answers / email), cleaned by lib/source.js
  *   and stored on the activity so the panel shows the lead's origin.
  * @returns {Promise<{status: "created"|"merged"|"logged", score, reason, leadId?}>}
  */
+/**
+ * Parse a channel-supplied appointment time into a storable value.
+ * Accepts ISO strings, epoch millis, Date objects and Timestamp-like
+ * values ({ toDate }); the result is a Date (Firestore stores it as a
+ * Timestamp, the shape the panel calendar and lib/appointmentTask.js
+ * read). Anything unparseable is treated as "no appointment" (null) —
+ * a bot's free-text date guess must never land on the lead as garbage.
+ */
+function parseAppointmentAt(v) {
+  if (v == null || v === "") return null;
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
+  if (typeof v === "number") {
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof v === "string") {
+    const t = Date.parse(v);
+    return Number.isNaN(t) ? null : new Date(t);
+  }
+  if (typeof v.toDate === "function") {
+    const d = v.toDate();
+    return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
+  }
+  if (typeof v.seconds === "number") {
+    const d = new Date(v.seconds * 1000);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
 async function processIntake(db, { tenantId, source, data }) {
   const config = await loadTenantConfig(db, tenantId);
   const now = FieldValue.serverTimestamp();
@@ -128,8 +159,12 @@ async function processIntake(db, { tenantId, source, data }) {
     scoreReason: scored.reason,
     stage: "new",
     stageSince: now,
-    appointmentAt: null,
-    appointmentLink: "",
+    // A booking the channel already made (voice/WhatsApp bot) lands on
+    // the lead so the calendar, the Today list and the appointment task
+    // see it. The stage is NOT forced to "appointment" — that decision
+    // stays with the existing flow; only the fields are written.
+    appointmentAt: parseAppointmentAt(data.appointmentAt),
+    appointmentLink: typeof data.appointmentLink === "string" ? data.appointmentLink : "",
     nextStep: scored.score === "A" ? "Call back within 15 min (business hours)" : "First contact — same business day",
     nextStepAt: null,
     owner: "Unassigned",
@@ -295,4 +330,4 @@ function callRecord(leadId, data, phoneKey, now) {
   return rec;
 }
 
-module.exports = { processIntake, DEFAULT_SERVICE_AREAS, DEFAULT_SERVICES };
+module.exports = { processIntake, parseAppointmentAt, DEFAULT_SERVICE_AREAS, DEFAULT_SERVICES };

@@ -29,6 +29,8 @@ const CURRENT = {
   owner: "Matt",
   nextStep: "First contact",
   nextStepAt: "",
+  appointmentAt: "",
+  appointmentLink: "",
   language: "EN",
   consentBasis: "reply",
   marketingConsent: false,
@@ -55,6 +57,8 @@ const FORM = {
   owner: "Matt",
   nextStep: "First contact",
   nextStepAt: "",
+  appointmentAt: "",
+  appointmentLink: "",
   language: "EN",
   consentBasis: "reply",
   marketingConsent: false,
@@ -126,6 +130,44 @@ test("nextStepAt compares as a date string and writes a noon-UTC Date", () => {
   assert.equal(cleared.fields.nextStepAt, null);
 });
 
+test("appointmentAt compares as a Toronto datetime string and stores the exact entered time", () => {
+  // Winter (EST, UTC-5): 15:00 typed in Toronto is 20:00 UTC — the
+  // entered wall-clock time is kept as-is, NOT noon-anchored like
+  // nextStepAt.
+  const set = buildLeadEdit(CURRENT, { ...FORM, appointmentAt: "2026-12-28T15:00" });
+  assert.deepEqual(set.changed, ["appointmentAt"]);
+  assert.ok(set.fields.appointmentAt instanceof Date);
+  assert.equal(set.fields.appointmentAt.toISOString(), "2026-12-28T20:00:00.000Z");
+
+  // Summer (EDT, UTC-4): the same wall-clock time is 19:00 UTC.
+  const summer = buildLeadEdit(CURRENT, { ...FORM, appointmentAt: "2026-07-10T15:00" });
+  assert.equal(summer.fields.appointmentAt.toISOString(), "2026-07-10T19:00:00.000Z");
+
+  const cur = { ...CURRENT, appointmentAt: "2026-12-28T15:00" };
+  assert.deepEqual(buildLeadEdit(cur, { ...FORM, appointmentAt: "2026-12-28T15:00" }).changed, []);
+
+  // Emptying the input clears the appointment.
+  const cleared = buildLeadEdit(cur, { ...FORM, appointmentAt: "" });
+  assert.deepEqual(cleared.changed, ["appointmentAt"]);
+  assert.equal(cleared.fields.appointmentAt, null);
+});
+
+test("appointmentLink is a plain string diff and joins the edited summary in field order", () => {
+  const set = buildLeadEdit(CURRENT, {
+    ...FORM,
+    appointmentAt: "2026-12-28T15:00",
+    appointmentLink: "  https://zoom.us/j/555  ",
+  });
+  assert.deepEqual(set.changed, ["appointmentAt", "appointmentLink"]);
+  assert.equal(set.fields.appointmentLink, "https://zoom.us/j/555");
+  assert.equal(set.summary, "Edited: appointmentAt, appointmentLink.");
+
+  const cur = { ...CURRENT, appointmentLink: "https://zoom.us/j/555" };
+  const cleared = buildLeadEdit(cur, { ...FORM, appointmentLink: "" });
+  assert.deepEqual(cleared.changed, ["appointmentLink"]);
+  assert.equal(cleared.fields.appointmentLink, "");
+});
+
 test("marketingConsent is a boolean diff; whitespace-only edits are not changes", () => {
   const on = buildLeadEdit(CURRENT, { ...FORM, marketingConsent: true });
   assert.deepEqual(on.changed, ["marketingConsent"]);
@@ -138,7 +180,8 @@ test("EDITABLE_FIELDS covers the full editable set exactly once", () => {
   assert.equal(new Set(EDITABLE_FIELDS).size, EDITABLE_FIELDS.length);
   for (const key of [
     "name", "businessName", "phone", "email", "service", "area", "source",
-    "score", "scoreReason", "nextStep", "nextStepAt", "owner",
+    "score", "scoreReason", "nextStep", "nextStepAt", "appointmentAt",
+    "appointmentLink", "owner",
     "consentBasis", "marketingConsent", "summary", "lossReason",
   ]) {
     assert.ok(EDITABLE_FIELDS.includes(key), `missing ${key}`);

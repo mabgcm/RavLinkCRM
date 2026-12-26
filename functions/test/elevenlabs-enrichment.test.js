@@ -74,6 +74,32 @@ function webhookWithDc(dc) {
   };
 }
 
+test("mapElevenLabs: appointment fields pass through from data collection and body", () => {
+  const fromDc = mapElevenLabs(webhookWithDc({
+    appointment_at: { value: "2026-12-29T20:00:00.000Z" },
+    meeting_link: { value: "https://zoom.us/j/555" },
+  }));
+  assert.equal(fromDc.appointmentAt, "2026-12-29T20:00:00.000Z");
+  assert.equal(fromDc.appointmentLink, "https://zoom.us/j/555");
+
+  const fromBody = mapElevenLabs({
+    data: {
+      conversation_id: "conv_appt",
+      metadata: { phone_call: { external_number: "+14165550134" } },
+      analysis: {},
+      transcript: [],
+    },
+    appointmentAt: "2026-12-30T15:00:00.000Z",
+    appointmentLink: "https://calendar.google.com/event/abc",
+  });
+  assert.equal(fromBody.appointmentAt, "2026-12-30T15:00:00.000Z");
+  assert.equal(fromBody.appointmentLink, "https://calendar.google.com/event/abc");
+
+  const none = mapElevenLabs(webhookWithDc({ caller_name: { value: "Jane" } }));
+  assert.equal(none.appointmentAt, undefined);
+  assert.equal(none.appointmentLink, undefined);
+});
+
 test("mapElevenLabs: decision_maker 'yes' -> true, 'no' -> false", () => {
   assert.equal(mapElevenLabs(webhookWithDc({ decision_maker: { value: "yes" } })).decisionMaker, true);
   assert.equal(mapElevenLabs(webhookWithDc({ decision_maker: { value: "no" } })).decisionMaker, false);

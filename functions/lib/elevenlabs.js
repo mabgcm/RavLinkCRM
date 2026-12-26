@@ -138,6 +138,19 @@ function mapElevenLabs(body) {
     decisionMaker: normalizeDecisionMaker(pick(dcValue(dc.decision_maker), body.decisionMaker)),
     budgetSignal: pick(dcValue(dc.budget_signal), body.budgetSignal),
     summary: pick(analysis.transcript_summary, analysis.call_summary, body.summary),
+    // A consultation booked on the call: the agent's data-collection
+    // field names are not fixed, so accept the plausible spellings —
+    // lib/intake.js validates the value before it is stored.
+    appointmentAt: pick(
+      dcValue(dc.appointment_at), dcValue(dc.appointmentAt),
+      dcValue(dc.appointment_time), dcValue(dc.appointment_datetime),
+      body.appointmentAt
+    ),
+    appointmentLink: pick(
+      dcValue(dc.appointment_link), dcValue(dc.appointmentLink),
+      dcValue(dc.meeting_link), dcValue(dc.zoom_link),
+      body.appointmentLink
+    ),
     language: pick(dcValue(dc.language), body.language),
     urgency: body.urgency,
     complaint: Boolean(dcValue(dc.complaint) || body.complaint),

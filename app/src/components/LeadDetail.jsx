@@ -6,7 +6,7 @@ import {
 import {
   subscribeActivities, subscribeCalls, fetchTranscript, fetchTranslations,
   addNote, markOptOut, moveStage, editLead, deleteLead, fmtDateTime,
-  leadDateInputValue, toDate, sendLeadEmail,
+  leadDateInputValue, leadDateTimeInputValue, toDate, sendLeadEmail,
 } from "../lib/leads";
 import { useLang, labelOr, LANGUAGES, intlLocale } from "../lib/i18n";
 import { uxT } from "../lib/i18nUx";
@@ -457,6 +457,8 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
       owner: l.owner || "Unassigned",
       nextStep: l.nextStep || "",
       nextStepAt: leadDateInputValue(l.nextStepAt),
+      appointmentAt: leadDateTimeInputValue(l.appointmentAt),
+      appointmentLink: l.appointmentLink || "",
       language: l.language || "EN",
       consentBasis: l.consentBasis || "",
       marketingConsent: Boolean(l.marketingConsent),
@@ -748,6 +750,8 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             <label className="span2">{t("form.needSummary")}<textarea rows={3} value={editForm.summary} onChange={setField("summary")} /></label>
             <label>{t("form.nextStep")}<input value={editForm.nextStep} onChange={setField("nextStep")} /></label>
             <label>{t("field.nextStepAt")}<input type="date" value={editForm.nextStepAt} onChange={setField("nextStepAt")} /></label>
+            <label>{t("field.appointmentAt")}<input type="datetime-local" value={editForm.appointmentAt} onChange={setField("appointmentAt")} /></label>
+            <label>{t("field.appointmentLink")}<input value={editForm.appointmentLink} onChange={setField("appointmentLink")} placeholder="https://…" /></label>
             <label>
               {t("form.language")}
               <select value={editForm.language} onChange={setField("language")}>

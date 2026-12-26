@@ -188,6 +188,10 @@ function mapWhatsApp(body) {
     sourceDetail: body.sourceDetail || "",
     sourceContent: body.sourceContent || null,
     transcriptUrl: body.transcriptUrl || "",
+    // A consultation the bot already booked travels with the intake —
+    // lib/intake.js validates/normalizes both fields before writing.
+    appointmentAt: body.appointmentAt,
+    appointmentLink: body.appointmentLink || "",
     flags: body.flags || {},
   };
 }

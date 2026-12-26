@@ -13,8 +13,8 @@
 
 const RICHNESS_FIELDS = [
   "name", "businessName", "phone", "phoneKey", "email", "emailKey", "area",
-  "service", "summary", "sourceDetail", "appointmentLink", "transcriptUrl",
-  "recordingUrl", "nextStep",
+  "service", "summary", "sourceDetail", "appointmentAt", "appointmentLink",
+  "transcriptUrl", "recordingUrl", "nextStep",
 ];
 
 function richness(lead) {
@@ -93,6 +93,17 @@ function mergeLeads(existing, incoming) {
   if (ea !== null && ia !== null) base.createdAt = ea <= ia ? existing.createdAt : incoming.createdAt;
   else if (existing.createdAt != null) base.createdAt = existing.createdAt;
   else if (incoming.createdAt != null) base.createdAt = incoming.createdAt;
+
+  // Appointment: an incoming record that carries a booking replaces the
+  // existing one — the bot just booked (or moved) the meeting, and the
+  // old slot must not survive. The link travels WITH the appointment:
+  // the incoming link wins even when empty, so a stale meeting link
+  // never outlives the booking it belonged to. An incoming record
+  // WITHOUT an appointment leaves the existing booking untouched.
+  if (incoming.appointmentAt != null && incoming.appointmentAt !== "") {
+    base.appointmentAt = incoming.appointmentAt;
+    base.appointmentLink = incoming.appointmentLink || "";
+  }
 
   // Stage: keep the further-along stage, never move a lead backwards.
   const es = STAGE_RANK[existing.stage] ?? 0;

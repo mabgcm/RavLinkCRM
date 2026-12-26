@@ -304,6 +304,32 @@ export function leadDateInputValue(ts) {
   return d.toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
 }
 
+const torontoDateTimeFmt = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Toronto",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/**
+ * Format a stored timestamp as a "yyyy-mm-ddThh:mm" input value (the
+ * Toronto wall-clock time) — the shape the edit form's datetime-local
+ * input and the leadEdit diff engine both speak for appointmentAt.
+ * "" when unset.
+ */
+export function leadDateTimeInputValue(ts) {
+  const d = toDate(ts);
+  if (!d) return "";
+  const parts = {};
+  for (const p of torontoDateTimeFmt.formatToParts(d)) {
+    if (p.type !== "literal") parts[p.type] = p.value;
+  }
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
 /**
  * Save the detail panel's edit form: diff the raw form values against
  * the lead (lib/leadEdit.js), write only what changed, and drop an
@@ -334,6 +360,8 @@ export async function editLead(tenantId, lead, form, actorName) {
     owner: lead.owner || "Unassigned",
     nextStep: lead.nextStep || "",
     nextStepAt: leadDateInputValue(lead.nextStepAt),
+    appointmentAt: leadDateTimeInputValue(lead.appointmentAt),
+    appointmentLink: lead.appointmentLink || "",
     language: lead.language || "EN",
     consentBasis: lead.consentBasis || "",
     marketingConsent: Boolean(lead.marketingConsent),

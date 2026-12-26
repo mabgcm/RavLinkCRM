@@ -215,6 +215,68 @@ test("mergeLeads: richest survives, gaps filled, opt-out wins", () => {
   assert.equal(merged.createdAt, "2026-12-01T10:00:00.000Z"); // earliest kept
 });
 
+test("mergeLeads: an incoming appointment replaces the existing one, link included", () => {
+  const existing = {
+    name: "Jane Owner",
+    stage: "contacted",
+    score: "B",
+    appointmentAt: new Date("2026-12-20T15:00:00.000Z"),
+    appointmentLink: "https://zoom.us/j/old",
+  };
+  const incoming = {
+    name: "Jane Owner",
+    stage: "new",
+    score: "B",
+    appointmentAt: new Date("2026-12-29T15:00:00.000Z"),
+    appointmentLink: "https://zoom.us/j/new",
+  };
+  const merged = mergeLeads(existing, incoming);
+  assert.equal(merged.appointmentAt.toISOString(), "2026-12-29T15:00:00.000Z");
+  assert.equal(merged.appointmentLink, "https://zoom.us/j/new");
+});
+
+test("mergeLeads: a re-booked appointment without a link drops the stale link", () => {
+  const existing = {
+    name: "Jane Owner",
+    stage: "appointment",
+    score: "B",
+    appointmentAt: new Date("2026-12-20T15:00:00.000Z"),
+    appointmentLink: "https://zoom.us/j/old",
+  };
+  const incoming = {
+    name: "Jane Owner",
+    stage: "new",
+    score: "B",
+    appointmentAt: new Date("2026-12-29T15:00:00.000Z"),
+    appointmentLink: "",
+  };
+  const merged = mergeLeads(existing, incoming);
+  assert.equal(merged.appointmentAt.toISOString(), "2026-12-29T15:00:00.000Z");
+  assert.equal(merged.appointmentLink, "");
+});
+
+test("mergeLeads: an incoming record without an appointment keeps the existing booking", () => {
+  const existing = {
+    name: "Jane Owner",
+    businessName: "Jane's Dental",
+    summary: "Booked a website consultation.",
+    stage: "appointment",
+    score: "B",
+    appointmentAt: new Date("2026-12-20T15:00:00.000Z"),
+    appointmentLink: "https://zoom.us/j/keep",
+  };
+  const incoming = {
+    name: "Jane Owner",
+    stage: "new",
+    score: "B",
+    appointmentAt: null,
+    appointmentLink: "",
+  };
+  const merged = mergeLeads(existing, incoming);
+  assert.equal(merged.appointmentAt.toISOString(), "2026-12-20T15:00:00.000Z");
+  assert.equal(merged.appointmentLink, "https://zoom.us/j/keep");
+});
+
 // ------------------------------------------------- owner-configurable scoring
 const FULL_PROFILE = {
   name: "Jane Owner",
