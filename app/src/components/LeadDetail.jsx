@@ -10,6 +10,7 @@ import {
 } from "../lib/leads";
 import { useLang, labelOr, LANGUAGES, intlLocale } from "../lib/i18n";
 import { uxT } from "../lib/i18nUx";
+import { googleCalendarTemplateUrl, buildSingleEventIcs } from "../lib/calendarSync";
 import { translateReason } from "../lib/reasonI18n";
 import { translateSummary, translateNextStep } from "../lib/summaryI18n";
 import { shouldAutoTranslateSummary, shouldAutoTranslateLeadSummary } from "../lib/callSummaryI18n";
@@ -434,6 +435,25 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
   const [editError, setEditError] = useState("");
   const [editNote, setEditNote] = useState("");
   const [editBusy, setEditBusy] = useState(false);
+
+  // ---- Calendar quick actions: push this lead's appointment into the
+  // owner's own calendar — a prefilled Google Calendar link, or a
+  // single-event .ics download (lib/calendarSync.js). Both are pure
+  // client-side; the tenant-wide subscription lives on the Calendar
+  // screen.
+  function downloadAppointmentIcs() {
+    const ics = buildSingleEventIcs(lead);
+    if (!ics) return;
+    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `appointment-${lead.id || "event"}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
 
   function formFromLead(l) {
     return {
@@ -878,6 +898,23 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             {lead.appointmentLink && (
               <Row label={t("detail.calendar")}>
                 <a href={lead.appointmentLink} target="_blank" rel="noreferrer">{t("detail.openEvent")}</a>
+              </Row>
+            )}
+            {lead.appointmentAt && (
+              <Row label={t("detail.calendar")}>
+                <span className="appt-actions">
+                  <a
+                    className="btn btn-small"
+                    href={googleCalendarTemplateUrl(lead)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {t("detail.addToGoogle")}
+                  </a>
+                  <button type="button" className="btn btn-small" onClick={downloadAppointmentIcs}>
+                    {t("detail.downloadIcs")}
+                  </button>
+                </span>
               </Row>
             )}
             {lead.recordingUrl && (

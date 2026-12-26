@@ -324,7 +324,7 @@ export default function App() {
               <LeadList leads={filtered} onOpen={setSelected} stages={stages} />
             )}
             {view === "reports" && <ReportsView leads={filtered} stages={stages} />}
-            {view === "calendar" && <CalendarView leads={filtered} onOpen={setSelected} />}
+            {view === "calendar" && <CalendarView leads={filtered} tenantId={tenantId} onOpen={setSelected} />}
           </main>
         </div>
 

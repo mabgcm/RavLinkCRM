@@ -19,6 +19,7 @@ import { db, auth } from "../firebase-config";
 import { normalizePhone, normalizeEmail, normalizeBusinessName, normalizeName } from "./normalize";
 import { buildLeadEdit } from "./leadEdit";
 import { planNextStepSave } from "./nextStepPrompt";
+import { normalizeCalendarSync } from "./calendarSync";
 import { translate, intlLocale } from "./i18n";
 
 export const leadsCollection = (tenantId) => collection(db, "tenants", tenantId, "leads");
@@ -190,6 +191,31 @@ export function subscribeSetupState(tenantId, onData, onError) {
       });
     },
     onError
+  );
+}
+
+/**
+ * Calendar-sync settings: tenants/{tenantId}/settings/calendar holds
+ * { token, enabled } for the ICS subscription feed (calendarFeed
+ * function; pure helpers in lib/calendarSync.js). The token IS the
+ * credential — calendar clients cannot send headers — so regenerating
+ * it retires every previously shared URL at once. Same generic tenant
+ * subcollection rule as settings/setup: members read/write it.
+ */
+export function subscribeCalendarSync(tenantId, onData, onError) {
+  return onSnapshot(
+    doc(db, "tenants", tenantId, "settings", "calendar"),
+    (snap) => onData(normalizeCalendarSync(snap.exists() ? snap.data() : null)),
+    onError
+  );
+}
+
+/** Merge-save calendar-sync settings (pass only the fields that change). */
+export async function saveCalendarSync(tenantId, state) {
+  await setDoc(
+    doc(db, "tenants", tenantId, "settings", "calendar"),
+    state,
+    { merge: true }
   );
 }
 

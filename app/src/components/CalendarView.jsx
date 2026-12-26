@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { appointmentsByDay, buildMonth, shiftMonth, dayKey } from "../lib/calendar";
-import { toDate } from "../lib/leads";
+import { toDate, subscribeCalendarSync, saveCalendarSync } from "../lib/leads";
+import { calendarFeedUrl, newCalendarToken } from "../lib/calendarSync";
 import { useLang, intlLocale } from "../lib/i18n";
 import Avatar from "./Avatar";
 
@@ -8,10 +9,61 @@ import Avatar from "./Avatar";
  * Calendar screen (F7): Monday-start month grid of appointments
  * (leads.appointmentAt). Clicking a day lists that day's appointments
  * underneath; month navigation + a jump back to today.
- * Props: { leads, onOpen }.
+ *
+ * Below the grid, the calendar-sync card manages the tenant's ICS
+ * subscription (tenants/{id}/settings/calendar { token, enabled } —
+ * lib/calendarSync.js): the owner enables it once, pastes the URL into
+ * Google/Apple Calendar, and can rotate the token (old URL dies at
+ * once) or switch the feed off from here.
+ * Props: { leads, tenantId, onOpen }.
  */
-export default function CalendarView({ leads = [], onOpen }) {
+export default function CalendarView({ leads = [], tenantId, onOpen }) {
   const { t, lang } = useLang();
+  const [sync, setSync] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [confirmingRegen, setConfirmingRegen] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const urlRef = useRef(null);
+
+  useEffect(() => {
+    if (!tenantId) return undefined;
+    return subscribeCalendarSync(tenantId, setSync, () => {});
+  }, [tenantId]);
+
+  const feedUrl = sync ? calendarFeedUrl(tenantId, sync.token) : "";
+
+  async function saveSync(patch) {
+    setSyncBusy(true);
+    try {
+      await saveCalendarSync(tenantId, patch);
+    } catch {
+      // The subscription reflects the stored state; a failed save
+      // simply leaves the card showing what is actually saved.
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  function enableSync() {
+    // First enable mints the token; re-enable keeps the existing one.
+    saveSync(sync && sync.token ? { enabled: true } : { token: newCalendarToken(), enabled: true });
+  }
+
+  function regenerate() {
+    setConfirmingRegen(false);
+    saveSync({ token: newCalendarToken() });
+  }
+
+  async function copyUrl() {
+    if (!feedUrl) return;
+    try {
+      await navigator.clipboard.writeText(feedUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      if (urlRef.current) urlRef.current.select();
+    }
+  }
   const today = useMemo(() => new Date(), []);
   const [cursor, setCursor] = useState({ year: today.getFullYear(), month: today.getMonth() });
   const [selectedKey, setSelectedKey] = useState(() => dayKey(today));
@@ -125,6 +177,67 @@ export default function CalendarView({ leads = [], onOpen }) {
           <p className="today-empty">{t("calendar.noAppointments")}</p>
         )}
       </section>
+
+      {tenantId && sync && (
+        <section className="today-card calendar-sync">
+          <h2 className="today-card-title">{t("sync.title")}</h2>
+          <p className="today-note">{t("sync.intro")}</p>
+          {!sync.token ? (
+            <button className="btn btn-primary" disabled={syncBusy} onClick={enableSync}>
+              {t("sync.enable")}
+            </button>
+          ) : (
+            <>
+              <p className="today-note">{sync.enabled ? t("sync.active") : t("sync.paused")}</p>
+              {sync.enabled && (
+                <>
+                  <label className="sync-url-label">{t("sync.urlLabel")}</label>
+                  <div className="sync-url-row">
+                    <input
+                      ref={urlRef}
+                      className="sync-url"
+                      readOnly
+                      value={feedUrl}
+                      onFocus={(e) => e.target.select()}
+                    />
+                    <button className="btn btn-small" onClick={copyUrl}>
+                      {copied ? t("sync.copied") : t("sync.copy")}
+                    </button>
+                  </div>
+                  <p className="today-note">{t("sync.googleHelp")}</p>
+                  <p className="today-note">{t("sync.appleHelp")}</p>
+                </>
+              )}
+              <div className="sync-actions">
+                {sync.enabled ? (
+                  <button className="btn btn-small" disabled={syncBusy} onClick={() => saveSync({ enabled: false })}>
+                    {t("sync.disable")}
+                  </button>
+                ) : (
+                  <button className="btn btn-small" disabled={syncBusy} onClick={enableSync}>
+                    {t("sync.enable")}
+                  </button>
+                )}
+                {!confirmingRegen ? (
+                  <button className="btn btn-small" disabled={syncBusy} onClick={() => setConfirmingRegen(true)}>
+                    {t("sync.regenerate")}
+                  </button>
+                ) : (
+                  <>
+                    <span className="sync-warn">{t("sync.regenWarn")}</span>
+                    <button className="btn btn-small" disabled={syncBusy} onClick={regenerate}>
+                      {t("sync.regenConfirm")}
+                    </button>
+                    <button className="btn btn-small" disabled={syncBusy} onClick={() => setConfirmingRegen(false)}>
+                      {t("sync.cancel")}
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }

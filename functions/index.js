@@ -8,6 +8,9 @@
  *   POST /emailIntake?tenant=ravlink         Email channel intake
  *   POST /sendLeadEmail                      Panel: email a lead (ID token)
  *   GET|POST /exportLeads?type=leads|calls   Panel CSV export (ID token)
+ *   GET  /calendarFeed?tenant=&token=        ICS subscription feed for
+ *                                            Google/Apple Calendar (per-
+ *                                            tenant token, settings doc)
  *   GET  /health
  *   GET|POST /getTranscript?tenant=&conversationId=   Panel transcript fetch
  *   POST /translateContent                   Panel conversation translation
@@ -43,6 +46,7 @@ const { notifyNextStepDue } = require("./lib/notify");
 const { getFollowupTemplate } = require("./lib/followupTemplates");
 const { extractEmailIntake } = require("./lib/emailExtract");
 const { leadsToCsv, callsToCsv, chunkText } = require("./lib/exportCsv");
+const { buildCalendarFeed, checkFeedAccess } = require("./lib/calendarFeed");
 const {
   webhookSecretFor,
   verifyRequestSignature,
@@ -584,6 +588,50 @@ exports.exportLeads = onRequest({ region: REGION, cors: true }, async (req, res)
     res.status(200).send(csv);
   } catch (err) {
     console.error("[exportLeads] failed:", err.message);
+    res.status(500).json({ error: "internal" });
+  }
+});
+
+/**
+ * GET /calendarFeed?tenant=<slug>&token=<token>
+ *
+ * ICS subscription feed of the tenant's appointments, for Google
+ * Calendar ("Add calendar → From URL") and Apple Calendar (subscribed
+ * calendars). Auth is NOT the ID token or the intake secret: calendar
+ * clients cannot send headers, so the URL carries a per-tenant token
+ * the panel generates into tenants/{id}/settings/calendar
+ * ({ token, enabled }) — the panel can regenerate it (the old URL dies
+ * instantly) or disable the feed. Gate + document building are pure
+ * (lib/calendarFeed.js): missing/wrong token → 401, valid token on a
+ * disabled feed → 404, unknown tenant → 401 (no existence leak).
+ */
+exports.calendarFeed = onRequest({ region: REGION, cors: true }, async (req, res) => {
+  if (req.method !== "GET") {
+    res.status(405).json({ error: "method_not_allowed" });
+    return;
+  }
+  const tenantId = (req.query && req.query.tenant) || "";
+  const token = (req.query && req.query.token) || "";
+  if (!tenantId) {
+    res.status(400).json({ error: "tenant_required" });
+    return;
+  }
+  try {
+    const settingsSnap = await db.doc(`tenants/${tenantId}/settings/calendar`).get();
+    const settings = settingsSnap.exists ? settingsSnap.data() : null;
+    const access = checkFeedAccess(settings, token);
+    if (!access.ok) {
+      res.status(access.status).json({ error: access.status === 404 ? "not_found" : "unauthorized" });
+      return;
+    }
+    const leadsSnap = await db.collection(`tenants/${tenantId}/leads`).get();
+    const leads = leadsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const ics = buildCalendarFeed(leads, { now: new Date() });
+    res.set("Content-Type", "text/calendar; charset=utf-8");
+    res.set("Content-Disposition", `attachment; filename="${tenantId}-calendar.ics"`);
+    res.status(200).send(ics);
+  } catch (err) {
+    console.error("[calendarFeed] failed:", err.message);
     res.status(500).json({ error: "internal" });
   }
 });

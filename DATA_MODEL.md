@@ -222,6 +222,25 @@ been opened — combined with a fresh (unconfigured) tenant doc, that is
 the first-run auto-start trigger. The wizard's notification and stage
 steps also set `done.notifications` / `done.stages` here.
 
+## `tenants/{tenantId}/settings/calendar`
+
+Calendar-sync settings for the ICS subscription feed: `{ token,
+enabled }`. The panel's Calendar screen writes it (member-writable via
+the generic tenant subcollection rule, like `settings/setup`); the
+`calendarFeed` HTTPS function reads it with the Admin SDK. `token` is
+the feed's only credential — calendar clients cannot send headers, so
+the subscription URL carries it
+(`GET /calendarFeed?tenant=<id>&token=<token>`); regenerating the
+token retires every previously shared URL at once, and
+`enabled: false` makes the feed answer 404 (a wrong/absent token is
+401). The feed emits one VEVENT per lead with `appointmentAt` set
+(stable UID `lead-<leadId>@crm.ravlink.ca`, fixed 30-minute duration,
+meeting link as URL/LOCATION, panel deep link in the description);
+won/lost leads keep their past appointments. Pure builder + access
+gate: `functions/lib/calendarFeed.js`; panel helpers:
+`app/src/lib/calendarSync.js` (also the lead detail's Google-template
+link and single-event .ics download).
+
 ## Follow-up automation (`followupSweep`, plan §2.6)
 
 Hourly scheduled sweep (America/Toronto; `FOLLOWUP_ENABLED=false` disables
