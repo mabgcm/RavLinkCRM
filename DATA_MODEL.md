@@ -280,21 +280,6 @@ but no phone/email match → **no auto-merge**; a human reviews.
    other record; the earliest `createdAt` is kept; history (activities) is never deleted;
    **if either record has `optOut = true`, the merged record has `optOut = true`**
    (and marketing consent is forced off).
-5. **Existence guard (2026-12-25 fix):** a query hit is never merged blind. The target
-   document is re-read directly before merging; if it no longer exists (deleted in the
-   panel), the ghost is logged and the submission creates a **new** lead instead. If the
-   target vanishes mid-merge (update `NOT_FOUND`), the intake likewise falls back to
-   creating the lead — a submission is never swallowed by a merge into a missing document.
-
-## Service normalization (enforced in `functions/lib/serviceMap.js`)
-
-Channels do not all send tenant slugs: the website form sends LeadWizard goal ids
-(`seo`, `paid-ads`, `more-leads`, …) or labels (`SEO`, `Yerel SEO`), the embed widget
-may send free text, and AI extraction produces phrases. Before scoring, intake maps the
-raw value to the tenant's slug list: exact slug → alias table → `other` (when the tenant
-offers it). Unknown-but-real requests therefore become leads instead of wrongful
-"service not offered" C-logs. An explicit agent rejection (`flags.serviceNotOffered`)
-is never rewritten.
 
 ## Scoring gate (enforced in `functions/lib/scoring.js`)
 
