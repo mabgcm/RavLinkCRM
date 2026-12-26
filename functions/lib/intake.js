@@ -10,7 +10,7 @@ const {
 const { scoreLead } = require("./scoring");
 const { cleanSourceContent } = require("./source");
 const { findExactDuplicate, isPossibleDuplicate, mergeLeads } = require("./dedup");
-const { notifyOwner } = require("./notify");
+const { notifyOwner, shouldNotify } = require("./notify");
 
 const DEFAULT_SERVICE_AREAS = [
   "Toronto", "North York", "Scarborough", "Etobicoke", "Vaughan",
@@ -127,6 +127,7 @@ async function processIntake(db, { tenantId, source, data }) {
     score: scored.score,
     scoreReason: scored.reason,
     stage: "new",
+    stageSince: now,
     appointmentAt: null,
     appointmentLink: "",
     nextStep: scored.score === "A" ? "Call back within 15 min (business hours)" : "First contact — same business day",
@@ -158,7 +159,14 @@ async function processIntake(db, { tenantId, source, data }) {
 
   if (existing) {
     // Merge: richest record survives, opt-out wins, stage never moves back.
-    const merged = mergeLeads(existing, { ...leadFields, stage: existing.stage });
+    const merged = mergeLeads(existing, {
+      ...leadFields,
+      stage: existing.stage,
+      // A re-contact is not a stage change: keep the original stage-entry
+      // time so the follow-up planner (lib/followups.js) measures from
+      // when the lead actually entered its current stage.
+      stageSince: existing.stageSince || existing.updatedAt || existing.createdAt || null,
+    });
     delete merged.createdAt; // createdAt is never overwritten on merge
     await leadsRef.doc(existing.id).update({
       ...merged,
@@ -182,6 +190,17 @@ async function processIntake(db, { tenantId, source, data }) {
     });
     if (source === "voice" && data.elevenLabsConversationId) {
       await db.collection(`tenants/${tenantId}/calls`).add(callRecord(existing.id, data, phoneKey, now));
+    }
+    // Merge path: notify ONLY on a complaint. A repeat interaction from an
+    // existing contact is routine — notifying on every A-score merge would
+    // spam the owner with duplicates of a lead they already know about.
+    // A complaint, by contrast, always needs instant attention (§2.3).
+    if (data.complaint) {
+      await notifyOwner(
+        { ...merged, leadId: existing.id },
+        config.tenant,
+        { urgent: true }
+      );
     }
     return { status: "merged", score: scored.score, reason: scored.reason, leadId: existing.id };
   }
@@ -233,9 +252,21 @@ async function processIntake(db, { tenantId, source, data }) {
     }
   }
 
-  // A-score: instant owner notification (plan §2.3).
-  if (scored.score === "A" || data.complaint) {
-    await notifyOwner({ ...leadFields, phone: leadFields.phone }, config.tenant, { urgent: Boolean(data.complaint) });
+  // New lead: instant owner notification when shouldNotify says so —
+  // A-score, complaint-flagged, or urgent (plan §2.3). The leadId goes in
+  // so the notification can carry the panel deep link.
+  if (
+    shouldNotify({
+      score: scored.score,
+      complaint: Boolean(data.complaint),
+      urgency: leadFields.urgency,
+    })
+  ) {
+    await notifyOwner(
+      { ...leadFields, phone: leadFields.phone, leadId: leadRef.id },
+      config.tenant,
+      { urgent: Boolean(data.complaint) }
+    );
   }
 
   return { status: "created", score: scored.score, reason: scored.reason, leadId: leadRef.id };

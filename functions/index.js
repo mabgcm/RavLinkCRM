@@ -5,9 +5,14 @@
  *
  *   POST /elevenLabsWebhook?tenant=ravlink   ElevenLabs post-call webhook
  *   POST /whatsappIntake?tenant=ravlink      WhatsApp bot intake
+ *   POST /emailIntake?tenant=ravlink         Email channel intake
+ *   POST /sendLeadEmail                      Panel: email a lead (ID token)
+ *   GET|POST /exportLeads?type=leads|calls   Panel CSV export (ID token)
  *   GET  /health
  *   GET|POST /getTranscript?tenant=&conversationId=   Panel transcript fetch
  *   POST /translateContent                   Panel conversation translation
+ *   followupSweep (hourly)                   Plan §2.6 follow-up automation
+ *   monthlyBackup (06:00, 1st)               Plan §2.7 CSV backup to Firestore
  *
  * Both intake endpoints require the shared-secret header:
  *   x-intake-secret: <INTAKE_SECRET env>
@@ -23,11 +28,16 @@
  */
 
 const { onRequest } = require("firebase-functions/v2/https");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const admin = require("firebase-admin");
-const { getFirestore } = require("firebase-admin/firestore");
+const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { processIntake } = require("./lib/intake");
 const { cleanTranscriptTurns } = require("./lib/transcript");
 const { cleanTranslateRequest } = require("./lib/translate");
+const { planFollowups } = require("./lib/followups");
+const { getFollowupTemplate } = require("./lib/followupTemplates");
+const { extractEmailIntake } = require("./lib/emailExtract");
+const { leadsToCsv, callsToCsv, chunkText } = require("./lib/exportCsv");
 const {
   webhookSecretFor,
   verifyRequestSignature,
@@ -73,6 +83,66 @@ function verifyElevenLabsSignature(req, tenantId) {
 
 function tenantOf(req) {
   return (req.query && req.query.tenant) || (req.body && req.body.tenantId) || "ravlink";
+}
+
+/**
+ * Shared Resend send (same plain-HTTPS pattern as lib/notify.js).
+ * Returns { sent } / { sent:false, reason:"not-configured"|... } and
+ * never logs message content — only the HTTP status on failure.
+ */
+async function sendViaResend({ from, to, subject, text, replyTo }) {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey || !from || !to) return { sent: false, reason: "not-configured" };
+  try {
+    const payload = { from, to: [to], subject, text };
+    if (replyTo) payload.reply_to = replyTo;
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      console.error(`[resend] HTTP ${res.status}`);
+      return { sent: false, reason: `http-${res.status}` };
+    }
+    return { sent: true };
+  } catch (err) {
+    console.error("[resend] send failed:", err.message);
+    return { sent: false, reason: err.message };
+  }
+}
+
+/**
+ * ID-token tenant check — the getTranscript pattern: Authorization:
+ * Bearer <Firebase ID token> -> users/{uid}.tenantId must exist and
+ * match the requested tenant, otherwise 401/403 is written here and
+ * null is returned.
+ */
+async function requireTenantMember(req, res, requestedTenant) {
+  const header = req.get("Authorization") || "";
+  const bearer = header.match(/^Bearer (.+)$/);
+  if (!bearer) {
+    res.status(401).json({ error: "unauthorized" });
+    return null;
+  }
+  let uid;
+  try {
+    uid = (await admin.auth().verifyIdToken(bearer[1])).uid;
+  } catch (err) {
+    res.status(401).json({ error: "unauthorized" });
+    return null;
+  }
+  const memberSnap = await db.doc(`users/${uid}`).get();
+  const memberTenant = memberSnap.exists ? memberSnap.data().tenantId : null;
+  const tenantId = requestedTenant || memberTenant;
+  if (!memberTenant || tenantId !== memberTenant) {
+    res.status(403).json({ error: "forbidden" });
+    return null;
+  }
+  return { uid, tenantId };
 }
 
 async function handleIntake(req, res, source, data, opts) {
@@ -152,6 +222,94 @@ exports.whatsappIntake = onRequest({ region: REGION }, (req, res) =>
 exports.siteIntake = onRequest({ region: REGION, cors: true }, (req, res) =>
   handleIntake(req, res, "site", mapWhatsApp(req.body || {}), { siteTokenOk: true })
 );
+
+/**
+ * POST /emailIntake?tenant=ravlink — email channel intake.
+ *
+ * Body is either a raw email { fromEmail, fromName, subject, body, date }
+ * (fields are extracted here — OpenAI when configured, heuristic
+ * otherwise, see lib/emailExtract.js) or a body that already carries
+ * extracted fields (name / businessName / phone / service / summary…),
+ * which are used as-is. Either way the shared intake pipeline runs with
+ * source "email" and the raw email is kept as the activity's
+ * sourceContent (lib/source.js already supports the email shape).
+ * Auth is the intake shared secret, checked BEFORE any extraction so
+ * unauthenticated callers cannot spend OpenAI calls.
+ */
+exports.emailIntake = onRequest({ region: REGION }, async (req, res) => {
+  if (req.method !== "POST") {
+    res.status(405).json({ ok: false, error: "POST only" });
+    return;
+  }
+  if (!authorized(req)) {
+    res.status(401).json({ ok: false, error: "unauthorized" });
+    return;
+  }
+  const body = req.body || {};
+  const nested = body.extracted && typeof body.extracted === "object" ? body.extracted : {};
+  const carrier = { ...body, ...nested };
+  const hasExtracted = [
+    "name", "businessName", "phone", "area", "service", "timing", "summary",
+  ].some((k) => typeof carrier[k] === "string" && carrier[k].trim());
+  const fromEmail =
+    body.fromEmail ||
+    body.email ||
+    nested.email ||
+    ((body.from || "").match(/[^\s<>]+@[^\s<>]+/) || [""])[0] ||
+    "";
+  const rawEmail = {
+    fromEmail,
+    fromName: body.fromName || body.from || "",
+    subject: body.subject || "",
+    body: body.body || body.text || "",
+    date: body.date || "",
+  };
+  let extracted;
+  if (hasExtracted) {
+    extracted = {
+      name: carrier.name,
+      businessName: carrier.businessName,
+      phone: carrier.phone,
+      email: carrier.email || fromEmail,
+      area: carrier.area,
+      service: carrier.service,
+      timing: carrier.timing,
+      decisionMaker: carrier.decisionMaker,
+      summary: carrier.summary,
+      language: carrier.language,
+      complaint: Boolean(carrier.complaint),
+    };
+  } else {
+    extracted = await extractEmailIntake(rawEmail);
+  }
+  const data = {
+    name: extracted.name,
+    businessName: extracted.businessName,
+    phone: extracted.phone,
+    email: extracted.email || fromEmail,
+    area: extracted.area,
+    service: extracted.service,
+    timing: extracted.timing,
+    decisionMaker: extracted.decisionMaker,
+    budgetSignal: carrier.budgetSignal,
+    summary: extracted.summary,
+    language: extracted.language,
+    urgency: carrier.urgency,
+    complaint: Boolean(extracted.complaint || carrier.complaint),
+    marketingConsent: Boolean(carrier.marketingConsent),
+    sourceDetail: carrier.sourceDetail || "",
+    sourceContent: {
+      type: "email",
+      from: rawEmail.fromName ? `${rawEmail.fromName} <${fromEmail}>` : fromEmail,
+      subject: rawEmail.subject,
+      date: rawEmail.date ? String(rawEmail.date) : "",
+      body: rawEmail.body,
+    },
+    transcriptUrl: carrier.transcriptUrl || "",
+    flags: carrier.flags || {},
+  };
+  handleIntake(req, res, "email", data, { preAuthorized: true });
+});
 
 exports.health = onRequest({ region: REGION }, (req, res) => {
   res.status(200).json({ ok: true, service: "ravlink-crm", time: new Date().toISOString() });
@@ -302,3 +460,284 @@ exports.translateContent = onRequest({ region: REGION, cors: true }, async (req,
     res.status(502).json({ error: "translation_failed" });
   }
 });
+
+/**
+ * POST /sendLeadEmail  { tenant, leadId, subject, body }
+ *
+ * Panel action: the signed-in owner emails a lead from the CRM. Auth is
+ * the getTranscript ID-token pattern (Bearer token -> users/{uid}
+ * tenant membership -> 403 on mismatch), copied via requireTenantMember.
+ * Sends through Resend; on success the email is recorded as a lead
+ * activity (with its source content, like an inbound email) and the
+ * lead's lastActivityAt is bumped. Message content is never logged.
+ */
+exports.sendLeadEmail = onRequest({ region: REGION, cors: true }, async (req, res) => {
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "method_not_allowed" });
+    return;
+  }
+  const reqBody = req.body || {};
+  const requestedTenant =
+    (req.query && req.query.tenant) || reqBody.tenant || reqBody.tenantId;
+  const auth = await requireTenantMember(req, res, requestedTenant);
+  if (!auth) return;
+  const tenantId = auth.tenantId;
+
+  const leadId = reqBody.leadId || "";
+  const subject = typeof reqBody.subject === "string" ? reqBody.subject : "";
+  const emailBody = typeof reqBody.body === "string" ? reqBody.body : "";
+  if (!leadId) {
+    res.status(400).json({ error: "leadId_required" });
+    return;
+  }
+  if (!subject || !emailBody) {
+    res.status(400).json({ error: "subject_and_body_required" });
+    return;
+  }
+
+  try {
+    const leadSnap = await db.doc(`tenants/${tenantId}/leads/${leadId}`).get();
+    if (!leadSnap.exists) {
+      res.status(404).json({ error: "not_found" });
+      return;
+    }
+    const lead = leadSnap.data();
+    if (!lead.email) {
+      res.status(400).json({ error: "lead_has_no_email" });
+      return;
+    }
+    const from = process.env.LEAD_EMAIL_FROM || process.env.NOTIFY_EMAIL_FROM;
+    if (!process.env.RESEND_API_KEY || !from) {
+      res.status(501).json({ error: "not_configured" });
+      return;
+    }
+    const tenantSnap = await db.doc(`tenants/${tenantId}`).get();
+    const tenant = tenantSnap.exists ? tenantSnap.data() : {};
+    // Reply-To is the sender's own address (env wins over the tenant
+    // doc's notify address) so lead replies land with the owner.
+    const replyTo = process.env.NOTIFY_EMAIL_TO || tenant.notifyEmailTo || "";
+    const result = await sendViaResend({
+      from,
+      to: lead.email,
+      subject,
+      text: emailBody,
+      replyTo,
+    });
+    if (!result.sent) {
+      res.status(502).json({ error: "upstream_failed" });
+      return;
+    }
+    const now = FieldValue.serverTimestamp();
+    await leadSnap.ref.collection("activities").add({
+      type: "email",
+      summary: `Email sent: ${subject}`,
+      sourceContent: { type: "email", from, subject, body: emailBody },
+      actor: "user",
+      createdAt: now,
+    });
+    await leadSnap.ref.update({ lastActivityAt: now });
+    res.status(200).json({ ok: true });
+  } catch (err) {
+    console.error("[sendLeadEmail] failed:", err.message);
+    res.status(500).json({ error: "internal" });
+  }
+});
+
+/**
+ * GET|POST /exportLeads?tenant=&type=leads|calls
+ *
+ * Panel export: returns the tenant's leads (default) or calls as a CSV
+ * body (lib/exportCsv.js). Same ID-token tenant pattern as getTranscript.
+ */
+exports.exportLeads = onRequest({ region: REGION, cors: true }, async (req, res) => {
+  if (req.method !== "GET" && req.method !== "POST") {
+    res.status(405).json({ error: "method_not_allowed" });
+    return;
+  }
+  const reqBody = req.body || {};
+  const requestedTenant =
+    (req.query && req.query.tenant) || reqBody.tenant || reqBody.tenantId;
+  const auth = await requireTenantMember(req, res, requestedTenant);
+  if (!auth) return;
+  const tenantId = auth.tenantId;
+
+  const type = (req.query && req.query.type) || reqBody.type || "leads";
+  if (type !== "leads" && type !== "calls") {
+    res.status(400).json({ error: "invalid_type" });
+    return;
+  }
+  try {
+    const snap = await db.collection(`tenants/${tenantId}/${type}`).get();
+    const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const csv = type === "calls" ? callsToCsv(rows) : leadsToCsv(rows);
+    res.set("Content-Type", "text/csv");
+    res.set("Content-Disposition", `attachment; filename="${tenantId}-${type}.csv"`);
+    res.status(200).send(csv);
+  } catch (err) {
+    console.error("[exportLeads] failed:", err.message);
+    res.status(500).json({ error: "internal" });
+  }
+});
+
+/**
+ * Follow-up sweep (plan §2.6) — hourly. For every tenant, plan each
+ * lead's next due follow-up with the pure planner (lib/followups.js)
+ * and apply it: email steps go out via Resend (or become a task when
+ * Resend is not configured), task steps create a tenants/{id}/tasks
+ * doc, and every applied step is written as a "followup" activity and
+ * recorded in lead.followupState so it never repeats. At most 50
+ * actions per tenant per run; one bad lead never stops the sweep, and
+ * logs carry ids only — never names, addresses or message content.
+ */
+exports.followupSweep = onSchedule(
+  { schedule: "every 60 minutes", timeZone: "America/Toronto", region: REGION },
+  async () => {
+    if (process.env.FOLLOWUP_ENABLED === "false") {
+      console.log("[followupSweep] disabled by FOLLOWUP_ENABLED=false");
+      return;
+    }
+    const from = process.env.LEAD_EMAIL_FROM || process.env.NOTIFY_EMAIL_FROM;
+    const resendConfigured = Boolean(process.env.RESEND_API_KEY && from);
+    const tenantsSnap = await db.collection("tenants").get();
+    for (const tenantDoc of tenantsSnap.docs) {
+      const tenantId = tenantDoc.id;
+      const tenant = tenantDoc.data() || {};
+      try {
+        const leadsSnap = await db.collection(`tenants/${tenantId}/leads`).get();
+        let processed = 0;
+        for (const leadDoc of leadsSnap.docs) {
+          if (processed >= 50) break;
+          try {
+            const lead = { id: leadDoc.id, ...leadDoc.data() };
+            const activitiesSnap = await leadDoc.ref.collection("activities").limit(50).get();
+            const activities = activitiesSnap.docs.map((d) => d.data());
+            const plan = planFollowups(lead, activities, new Date());
+            if (!plan.length) continue;
+            let applied = 0;
+            for (const entry of plan) {
+              let effectiveAction = entry.action;
+              if (entry.action === "email") {
+                if (!resendConfigured) {
+                  effectiveAction = "task"; // unconfigured -> task instead of email
+                } else {
+                  const rendered = getFollowupTemplate(entry.templateKey, lead) || {
+                    subject: `Follow-up: ${entry.sequence}`,
+                    body: "",
+                  };
+                  const result = await sendViaResend({
+                    from,
+                    to: lead.email,
+                    subject: rendered.subject,
+                    text: rendered.body,
+                    replyTo: process.env.NOTIFY_EMAIL_TO || tenant.notifyEmailTo || "",
+                  });
+                  if (!result.sent) throw new Error(`resend ${result.reason}`);
+                }
+              }
+              if (effectiveAction === "task") {
+                const now = FieldValue.serverTimestamp();
+                await db.collection(`tenants/${tenantId}/tasks`).add({
+                  leadId: leadDoc.id,
+                  leadName: lead.name || "",
+                  kind: entry.templateKey || entry.sequence,
+                  title: `Follow-up: ${entry.sequence} step ${entry.step}`,
+                  dueAt: now,
+                  status: "open",
+                  createdBy: "system",
+                  createdAt: now,
+                });
+                await leadDoc.ref.collection("activities").add({
+                  type: "followup",
+                  summary: `Follow-up task created: ${entry.sequence} step ${entry.step}.`,
+                  actor: "system",
+                  createdAt: now,
+                });
+              } else {
+                await leadDoc.ref.collection("activities").add({
+                  type: "followup",
+                  summary: `Follow-up sent: ${entry.sequence} step ${entry.step} (email).`,
+                  actor: "system",
+                  createdAt: FieldValue.serverTimestamp(),
+                });
+              }
+              applied += 1;
+              processed += 1;
+            }
+            if (applied === plan.length) {
+              const now = FieldValue.serverTimestamp();
+              await leadDoc.ref.update({
+                followupState: {
+                  sequence: plan[0].sequence,
+                  step: plan[0].step,
+                  lastStepAt: now,
+                },
+                lastFollowupAt: now,
+              });
+            }
+          } catch (err) {
+            console.error(`[followupSweep] tenant ${tenantId} lead ${leadDoc.id} failed: ${err.message}`);
+          }
+        }
+      } catch (err) {
+        console.error(`[followupSweep] tenant ${tenantId} failed: ${err.message}`);
+      }
+    }
+  }
+);
+
+/**
+ * Monthly backup (plan §2.7) — 06:00 Toronto on the 1st. For every
+ * tenant, leads + calls are exported to CSV, chunked (lib/exportCsv.js)
+ * and stored under tenants/{id}/backups/{YYYY-MM}: a meta doc
+ * { period, createdAt, leadCount, callCount, parts } plus a `parts`
+ * subcollection of { i, kind, text } docs. Re-running for the same
+ * period overwrites it (old parts are deleted first — idempotent).
+ * When Resend is configured, the tenant's notify address gets a short
+ * "backup taken" email (no attachment).
+ */
+exports.monthlyBackup = onSchedule(
+  { schedule: "0 6 1 * *", timeZone: "America/Toronto", region: REGION },
+  async () => {
+    const period = new Date().toISOString().slice(0, 7); // YYYY-MM
+    const tenantsSnap = await db.collection("tenants").get();
+    for (const tenantDoc of tenantsSnap.docs) {
+      const tenantId = tenantDoc.id;
+      const tenant = tenantDoc.data() || {};
+      try {
+        const leadsSnap = await db.collection(`tenants/${tenantId}/leads`).get();
+        const callsSnap = await db.collection(`tenants/${tenantId}/calls`).get();
+        const leads = leadsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const calls = callsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const parts = [
+          ...chunkText(leadsToCsv(leads)).map((text, i) => ({ i, kind: "leads", text })),
+          ...chunkText(callsToCsv(calls)).map((text, i) => ({ i, kind: "calls", text })),
+        ];
+        const backupRef = db.doc(`tenants/${tenantId}/backups/${period}`);
+        const oldParts = await backupRef.collection("parts").get();
+        for (const old of oldParts.docs) await old.ref.delete();
+        await backupRef.set({
+          period,
+          createdAt: FieldValue.serverTimestamp(),
+          leadCount: leads.length,
+          callCount: calls.length,
+          parts: parts.length,
+        });
+        for (const part of parts) {
+          await backupRef.collection("parts").doc(`${part.kind}-${part.i}`).set(part);
+        }
+        const to = tenant.notifyEmailTo || process.env.NOTIFY_EMAIL_TO;
+        const from = process.env.NOTIFY_EMAIL_FROM || process.env.LEAD_EMAIL_FROM;
+        if (process.env.RESEND_API_KEY && from && to) {
+          await sendViaResend({
+            from,
+            to,
+            subject: `CRM backup taken — ${period}`,
+            text: `Monthly CRM backup for ${period} is stored (${leads.length} leads, ${calls.length} calls, ${parts.length} parts).`,
+          });
+        }
+      } catch (err) {
+        console.error(`[monthlyBackup] tenant ${tenantId} failed: ${err.message}`);
+      }
+    }
+  }
+);

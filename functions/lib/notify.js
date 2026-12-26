@@ -21,7 +21,24 @@ function notificationText(lead, opts = {}) {
   if (lead.summary) lines.push(lead.summary);
   if (lead.phone) lines.push(`Call back: ${lead.phone}`);
   if (lead.transcriptUrl) lines.push(`Transcript: ${lead.transcriptUrl}`);
+  // Deep link straight to this lead in the panel, so the owner can act in
+  // one tap (plan §2.3). Only when we actually have a lead id — C-gate
+  // channel-log notifications have no lead to link to.
+  const leadId = lead.leadId || lead.id || "";
+  if (leadId) {
+    const panelUrl = process.env.PANEL_URL || "https://crm.ravlink.ca";
+    lines.push(`Panel: ${panelUrl}/?lead=${leadId}`);
+  }
   return lines.join("\n");
+}
+
+/**
+ * Pure notification decision (plan §2.3): notify the owner when a lead is
+ * A-score, complaint-flagged, or marked urgent — regardless of the other
+ * two signals. Everything else stays quiet.
+ */
+function shouldNotify({ score, complaint, urgency } = {}) {
+  return score === "A" || Boolean(complaint) || urgency === "urgent";
 }
 
 async function sendSms(text, tenant) {
@@ -94,4 +111,4 @@ async function notifyOwner(lead, tenant, opts = {}) {
   return { sms, email };
 }
 
-module.exports = { notifyOwner, notificationText };
+module.exports = { notifyOwner, notificationText, shouldNotify };
