@@ -11,6 +11,14 @@ const { scoreLead } = require("./scoring");
 const { cleanSourceContent } = require("./source");
 const { findExactDuplicate, isPossibleDuplicate, mergeLeads } = require("./dedup");
 const { notifyOwner, shouldNotify } = require("./notify");
+const { normalizeService } = require("./serviceMap");
+
+/** Firestore "document does not exist" failure (grpc NOT_FOUND = 5). */
+function isNotFoundError(err) {
+  if (!err) return false;
+  if (err.code === 5 || err.code === "not-found") return true;
+  return /NOT_FOUND|no document to update/i.test(err.message || "");
+}
 
 const DEFAULT_SERVICE_AREAS = [
   "Toronto", "North York", "Scarborough", "Etobicoke", "Vaughan",
@@ -59,6 +67,11 @@ async function processIntake(db, { tenantId, source, data }) {
   const emailKey = normalizeEmail(data.email);
   const businessKey = normalizeBusinessName(data.businessName);
   const name = normalizeName(data.name);
+  // Channels send non-slug service values (site-form goal ids and labels
+  // like "SEO", widget free text, AI-extracted phrases). Map to the
+  // tenant's canonical slug before scoring, or a real request scores
+  // "service not offered" (C) and never becomes a lead — lib/serviceMap.js.
+  const service = normalizeService(data.service, config.services, data.flags);
 
   const scored = scoreLead(
     {
@@ -67,7 +80,7 @@ async function processIntake(db, { tenantId, source, data }) {
       phoneKey,
       emailKey,
       area: data.area || "",
-      service: data.service || "",
+      service,
       timing: data.timing,
       decisionMaker: data.decisionMaker,
       budgetSignal: data.budgetSignal,
@@ -86,7 +99,7 @@ async function processIntake(db, { tenantId, source, data }) {
       phoneKey,
       emailKey,
       area: data.area || "",
-      service: data.service || "",
+      service,
       summary: data.summary || "",
       complaint: Boolean(data.complaint),
       rawRef: data.elevenLabsConversationId || data.rawRef || "",
@@ -96,7 +109,7 @@ async function processIntake(db, { tenantId, source, data }) {
     if (data.complaint) {
       // Plan §2.3: complaints are owner-notified instantly, score or not.
       await notifyOwner(
-        { name, businessName: data.businessName, service: data.service, area: data.area, urgency: "urgent", scoreReason: scored.reason, summary: data.summary, phone: data.phone },
+        { name, businessName: data.businessName, service, area: data.area, urgency: "urgent", scoreReason: scored.reason, summary: data.summary, phone: data.phone },
         config.tenant,
         { urgent: true }
       );
@@ -115,7 +128,7 @@ async function processIntake(db, { tenantId, source, data }) {
     email: data.email || "",
     emailKey,
     area: data.area || "",
-    service: data.service || "",
+    service,
     source,
     sourceDetail: data.sourceDetail || "",
     summary: data.summary || "",
@@ -148,61 +161,102 @@ async function processIntake(db, { tenantId, source, data }) {
 
   // ---- Dedup: search by phone, then email, BEFORE creating anything. -------
   let existing = null;
+  let matchType = null;
   if (phoneKey) {
     const snap = await leadsRef.where("phoneKey", "==", phoneKey).limit(1).get();
-    if (!snap.empty) existing = { id: snap.docs[0].id, ...snap.docs[0].data() };
+    if (!snap.empty) {
+      existing = { id: snap.docs[0].id, ...snap.docs[0].data() };
+      matchType = "phone";
+    }
   }
   if (!existing && emailKey) {
     const snap = await leadsRef.where("emailKey", "==", emailKey).limit(1).get();
-    if (!snap.empty) existing = { id: snap.docs[0].id, ...snap.docs[0].data() };
+    if (!snap.empty) {
+      existing = { id: snap.docs[0].id, ...snap.docs[0].data() };
+      matchType = "email";
+    }
   }
 
   if (existing) {
-    // Merge: richest record survives, opt-out wins, stage never moves back.
-    const merged = mergeLeads(existing, {
-      ...leadFields,
-      stage: existing.stage,
-      // A re-contact is not a stage change: keep the original stage-entry
-      // time so the follow-up planner (lib/followups.js) measures from
-      // when the lead actually entered its current stage.
-      stageSince: existing.stageSince || existing.updatedAt || existing.createdAt || null,
-    });
-    delete merged.createdAt; // createdAt is never overwritten on merge
-    await leadsRef.doc(existing.id).update({
-      ...merged,
-      updatedAt: now,
-      lastActivityAt: now,
-    });
-    await leadsRef.doc(existing.id).collection("activities").add({
-      type: source === "voice" ? "call" : source,
-      channel: source,
-      summary: data.summary || `New ${source} interaction from an existing contact (dedup match).`,
-      score: scored.score,
-      scoreReason: scored.reason,
-      transcriptUrl: data.transcriptUrl || "",
-      recordingUrl: data.recordingUrl || "",
-      ...(source === "voice" && data.elevenLabsConversationId
-        ? { elevenLabsConversationId: data.elevenLabsConversationId }
-        : {}),
-      ...(sourceContent ? { sourceContent } : {}),
-      actor: "agent",
-      createdAt: now,
-    });
-    if (source === "voice" && data.elevenLabsConversationId) {
-      await db.collection(`tenants/${tenantId}/calls`).add(callRecord(existing.id, data, phoneKey, now));
-    }
-    // Merge path: notify ONLY on a complaint. A repeat interaction from an
-    // existing contact is routine — notifying on every A-score merge would
-    // spam the owner with duplicates of a lead they already know about.
-    // A complaint, by contrast, always needs instant attention (§2.3).
-    if (data.complaint) {
-      await notifyOwner(
-        { ...merged, leadId: existing.id },
-        config.tenant,
-        { urgent: true }
+    // Ghost guard (production bug, found 2026-12-25): a dedup query hit
+    // could point at a lead document that no longer exists (deleted in
+    // the panel). Merging into it swallowed the submission whole — the
+    // intake reported "merged" for a lead nobody could ever see, and
+    // nothing reached the panel or even channelLogs. NEVER merge into a
+    // document that is not verifiably there: re-read the target directly
+    // and, if it is gone, log the ghost and fall through to creating a
+    // fresh lead from this submission instead.
+    const targetSnap = await leadsRef.doc(existing.id).get();
+    if (!targetSnap.exists) {
+      console.error(
+        `[intake] dedup ghost: ${matchType} match pointed at missing lead ` +
+          `tenants/${tenantId}/leads/${existing.id} — creating a new lead instead`
       );
+      existing = null;
+    } else {
+      // Merge against the freshly read document, not the query snapshot.
+      existing = { id: targetSnap.id, ...targetSnap.data() };
     }
-    return { status: "merged", score: scored.score, reason: scored.reason, leadId: existing.id };
+  }
+
+  if (existing) {
+    try {
+      // Merge: richest record survives, opt-out wins, stage never moves back.
+      const merged = mergeLeads(existing, {
+        ...leadFields,
+        stage: existing.stage,
+        // A re-contact is not a stage change: keep the original stage-entry
+        // time so the follow-up planner (lib/followups.js) measures from
+        // when the lead actually entered its current stage.
+        stageSince: existing.stageSince || existing.updatedAt || existing.createdAt || null,
+      });
+      delete merged.createdAt; // createdAt is never overwritten on merge
+      await leadsRef.doc(existing.id).update({
+        ...merged,
+        updatedAt: now,
+        lastActivityAt: now,
+      });
+      await leadsRef.doc(existing.id).collection("activities").add({
+        type: source === "voice" ? "call" : source,
+        channel: source,
+        summary: data.summary || `New ${source} interaction from an existing contact (dedup match).`,
+        score: scored.score,
+        scoreReason: scored.reason,
+        transcriptUrl: data.transcriptUrl || "",
+        recordingUrl: data.recordingUrl || "",
+        ...(source === "voice" && data.elevenLabsConversationId
+          ? { elevenLabsConversationId: data.elevenLabsConversationId }
+          : {}),
+        ...(sourceContent ? { sourceContent } : {}),
+        actor: "agent",
+        createdAt: now,
+      });
+      if (source === "voice" && data.elevenLabsConversationId) {
+        await db.collection(`tenants/${tenantId}/calls`).add(callRecord(existing.id, data, phoneKey, now));
+      }
+      // Merge path: notify ONLY on a complaint. A repeat interaction from an
+      // existing contact is routine — notifying on every A-score merge would
+      // spam the owner with duplicates of a lead they already know about.
+      // A complaint, by contrast, always needs instant attention (§2.3).
+      if (data.complaint) {
+        await notifyOwner(
+          { ...merged, leadId: existing.id },
+          config.tenant,
+          { urgent: true }
+        );
+      }
+      return { status: "merged", score: scored.score, reason: scored.reason, leadId: existing.id };
+    } catch (err) {
+      // The target vanished between the existence check and the write
+      // (deleted in the panel in between). Do NOT let the submission die
+      // with the merge — fall through and create it as a new lead.
+      if (!isNotFoundError(err)) throw err;
+      console.error(
+        `[intake] dedup target tenants/${tenantId}/leads/${existing.id} ` +
+          `vanished mid-merge — creating a new lead instead`
+      );
+      existing = null;
+    }
   }
 
   // ---- New lead --------------------------------------------------------------
