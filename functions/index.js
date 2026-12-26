@@ -12,6 +12,8 @@
  *   GET|POST /getTranscript?tenant=&conversationId=   Panel transcript fetch
  *   POST /translateContent                   Panel conversation translation
  *   followupSweep (hourly)                   Plan §2.6 follow-up automation
+ *                                            + next-step date alerts and
+ *                                            appointment task sync
  *   monthlyBackup (06:00, 1st)               Plan §2.7 CSV backup to Firestore
  *
  * Both intake endpoints require the shared-secret header:
@@ -35,6 +37,9 @@ const { processIntake } = require("./lib/intake");
 const { cleanTranscriptTurns } = require("./lib/transcript");
 const { cleanTranslateRequest } = require("./lib/translate");
 const { planFollowups } = require("./lib/followups");
+const { planNextStepAlert } = require("./lib/nextStepDue");
+const { planAppointmentTask, appointmentTaskId } = require("./lib/appointmentTask");
+const { notifyNextStepDue } = require("./lib/notify");
 const { getFollowupTemplate } = require("./lib/followupTemplates");
 const { extractEmailIntake } = require("./lib/emailExtract");
 const { leadsToCsv, callsToCsv, chunkText } = require("./lib/exportCsv");
@@ -609,6 +614,109 @@ exports.followupSweep = onSchedule(
           if (processed >= 50) break;
           try {
             const lead = { id: leadDoc.id, ...leadDoc.data() };
+            const nowDate = new Date();
+
+            // ---- Next-step date alert --------------------------------
+            // The lead's nextStepAt day (Toronto) is today and the
+            // stage is still open: create the panel task (deterministic
+            // doc id → once per lead+date) and notify the owner on the
+            // usual channels. `nextStepNotifiedFor` is stamped only
+            // when a channel actually delivered, so an unconfigured
+            // channel never swallows the alert — a later run retries.
+            try {
+              const alert = planNextStepAlert(lead, nowDate);
+              if (alert) {
+                const taskRef = db.doc(
+                  `tenants/${tenantId}/tasks/nextstep-${leadDoc.id}-${alert.dateStr}`
+                );
+                const taskSnap = await taskRef.get();
+                if (!taskSnap.exists) {
+                  const stored = leadDoc.data().nextStepAt;
+                  await taskRef.set({
+                    leadId: leadDoc.id,
+                    leadName: lead.name || "",
+                    kind: "next-step",
+                    title: lead.nextStep ? `Next step: ${lead.nextStep}` : "Next step due",
+                    dueAt:
+                      stored && typeof stored.toDate === "function"
+                        ? stored
+                        : new Date(`${alert.dateStr}T12:00:00.000Z`),
+                    status: "open",
+                    createdBy: "system",
+                    createdAt: FieldValue.serverTimestamp(),
+                  });
+                  await leadDoc.ref.collection("activities").add({
+                    type: "next_step",
+                    summary: lead.nextStep
+                      ? `Next-step reminder sent: ${lead.nextStep}.`
+                      : "Next-step reminder sent.",
+                    actor: "system",
+                    createdAt: FieldValue.serverTimestamp(),
+                  });
+                }
+                const notifyRes = await notifyNextStepDue(lead, tenant);
+                if (notifyRes.sms.sent || notifyRes.email.sent) {
+                  await leadDoc.ref.update({ nextStepNotifiedFor: alert.dateStr });
+                }
+                processed += 1;
+              }
+            } catch (err) {
+              console.error(
+                `[followupSweep] tenant ${tenantId} lead ${leadDoc.id} next-step alert failed: ${err.message}`
+              );
+            }
+
+            // ---- Appointment task sync -------------------------------
+            // One task per lead mirrors its booked appointment
+            // (deterministic doc id `appt-{leadId}`): created when the
+            // appointment appears, updated when it moves, closed when
+            // it is cleared. The task carries the meeting link.
+            try {
+              const taskRef = db.doc(
+                `tenants/${tenantId}/tasks/${appointmentTaskId(leadDoc.id)}`
+              );
+              const existingSnap = await taskRef.get();
+              const existing = existingSnap.exists
+                ? { id: existingSnap.id, ...existingSnap.data() }
+                : null;
+              const apptPlan = planAppointmentTask(lead, existing, nowDate);
+              if (apptPlan.action === "create") {
+                await taskRef.set({
+                  leadId: apptPlan.task.leadId,
+                  leadName: apptPlan.task.leadName,
+                  kind: apptPlan.task.kind,
+                  title: apptPlan.task.title,
+                  link: apptPlan.task.link,
+                  dueAt: new Date(apptPlan.task.dueAtMs),
+                  status: "open",
+                  createdBy: "system",
+                  createdAt: FieldValue.serverTimestamp(),
+                });
+                processed += 1;
+              } else if (apptPlan.action === "update") {
+                await taskRef.update({
+                  leadName: apptPlan.task.leadName,
+                  title: apptPlan.task.title,
+                  link: apptPlan.task.link,
+                  dueAt: new Date(apptPlan.task.dueAtMs),
+                  status: "open",
+                });
+                processed += 1;
+              } else if (apptPlan.action === "close") {
+                await taskRef.update({
+                  status: "done",
+                  doneAt: FieldValue.serverTimestamp(),
+                  doneBy: "system",
+                  cancelled: true,
+                });
+                processed += 1;
+              }
+            } catch (err) {
+              console.error(
+                `[followupSweep] tenant ${tenantId} lead ${leadDoc.id} appointment task failed: ${err.message}`
+              );
+            }
+
             const activitiesSnap = await leadDoc.ref.collection("activities").limit(50).get();
             const activities = activitiesSnap.docs.map((d) => d.data());
             const plan = planFollowups(lead, activities, new Date());

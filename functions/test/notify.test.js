@@ -79,3 +79,15 @@ test("shouldNotify: matrix", () => {
   assert.equal(shouldNotify({}), false);
   assert.equal(shouldNotify(), false);
 });
+
+test("notifyAllowed: absent prefs allow everything; explicit false blocks only its kind", () => {
+  const { notifyAllowed } = require("../lib/notify");
+  assert.equal(notifyAllowed(null, "newLead"), true);
+  assert.equal(notifyAllowed({}, "newLead"), true);
+  assert.equal(notifyAllowed({ notifyPrefs: {} }, "nextStep"), true);
+  assert.equal(notifyAllowed({ notifyPrefs: { newLead: true } }, "newLead"), true);
+  assert.equal(notifyAllowed({ notifyPrefs: { newLead: false } }, "newLead"), false);
+  assert.equal(notifyAllowed({ notifyPrefs: { newLead: false } }, "nextStep"), true);
+  assert.equal(notifyAllowed({ notifyPrefs: { nextStep: false } }, "nextStep"), false);
+  assert.equal(notifyAllowed({ notifyPrefs: "junk" }, "newLead"), true);
+});

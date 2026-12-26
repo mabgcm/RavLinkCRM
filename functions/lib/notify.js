@@ -68,7 +68,7 @@ async function sendSms(text, tenant) {
   }
 }
 
-async function sendEmail(text, lead, tenant) {
+async function sendEmail(text, lead, tenant, opts = {}) {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.NOTIFY_EMAIL_FROM;
   const to = (tenant && tenant.notifyEmailTo) || process.env.NOTIFY_EMAIL_TO;
@@ -86,7 +86,9 @@ async function sendEmail(text, lead, tenant) {
       body: JSON.stringify({
         from,
         to: [to],
-        subject: `New A lead: ${lead.name || "Unknown"} — ${lead.service || "service unknown"}`,
+        subject:
+          opts.subject ||
+          `New A lead: ${lead.name || "Unknown"} — ${lead.service || "service unknown"}`,
         text,
       }),
     });
@@ -99,6 +101,17 @@ async function sendEmail(text, lead, tenant) {
 }
 
 /**
+ * Owner alert preferences (tenant.notifyPrefs, collected by the setup
+ * wizard): { newLead, nextStep } booleans. Absent map / absent key =
+ * allowed — preferences only ever turn a channel OFF explicitly.
+ */
+function notifyAllowed(tenant, kind) {
+  const prefs = tenant && tenant.notifyPrefs;
+  if (!prefs || typeof prefs !== "object") return true;
+  return prefs[kind] !== false;
+}
+
+/**
  * Notify the owner about a lead. `urgent` (complaint flag) notifies
  * regardless of score, per plan §2.3.
  */
@@ -106,9 +119,81 @@ async function notifyOwner(lead, tenant, opts = {}) {
   if (process.env.NOTIFY_ENABLED === "false") {
     return { sms: { sent: false, reason: "disabled" }, email: { sent: false, reason: "disabled" } };
   }
+  if (!notifyAllowed(tenant, "newLead")) {
+    return {
+      sms: { sent: false, reason: "preference-off" },
+      email: { sent: false, reason: "preference-off" },
+    };
+  }
   const text = notificationText(lead, opts);
   const [sms, email] = await Promise.all([sendSms(text, tenant), sendEmail(text, lead, tenant)]);
   return { sms, email };
 }
 
-module.exports = { notifyOwner, notificationText, shouldNotify };
+/**
+ * Next-step due-today reminder text (owner request 2026-12-25: "when
+ * we move a stage we set the next step and its date — on that date,
+ * alert me"). Written in the LEAD's language (EN/TR template pattern,
+ * same convention as lib/followupTemplates.js): name + business, the
+ * step itself, the meeting link when the lead has one, and the panel
+ * deep link so the owner can act in one tap.
+ */
+function nextStepNotificationText(lead) {
+  const tr = String((lead && lead.language) || "").toUpperCase() === "TR";
+  const name = `${lead.name || "Unknown"}${lead.businessName ? ` (${lead.businessName})` : ""}`;
+  const lines = [];
+  lines.push(tr ? `Sonraki adım bugün — ${name}` : `Next step due today — ${name}`);
+  lines.push(`${tr ? "Sonraki adım" : "Next step"}: ${lead.nextStep || "—"}`);
+  if (lead.appointmentLink) {
+    lines.push(`${tr ? "Toplantı" : "Meeting"}: ${lead.appointmentLink}`);
+  }
+  const leadId = lead.leadId || lead.id || "";
+  if (leadId) {
+    const panelUrl = process.env.PANEL_URL || "https://crm.ravlink.ca";
+    lines.push(`Panel: ${panelUrl}/?lead=${leadId}`);
+  }
+  return lines.join("\n");
+}
+
+/** Email subject for the next-step reminder, in the lead's language. */
+function nextStepSubject(lead) {
+  const tr = String((lead && lead.language) || "").toUpperCase() === "TR";
+  return tr
+    ? `Sonraki adım bugün: ${lead.name || "—"}`
+    : `Next step due today: ${lead.name || "Unknown"}`;
+}
+
+/**
+ * Send the next-step due-today reminder on both owner channels.
+ * Same contract as notifyOwner: channels that are not configured log
+ * and skip — the caller stamps `nextStepNotifiedFor` only when at
+ * least one channel actually sent, so a later sweep run (after the
+ * owner finishes configuring a channel) can still deliver it.
+ */
+async function notifyNextStepDue(lead, tenant) {
+  if (process.env.NOTIFY_ENABLED === "false") {
+    return { sms: { sent: false, reason: "disabled" }, email: { sent: false, reason: "disabled" } };
+  }
+  if (!notifyAllowed(tenant, "nextStep")) {
+    return {
+      sms: { sent: false, reason: "preference-off" },
+      email: { sent: false, reason: "preference-off" },
+    };
+  }
+  const text = nextStepNotificationText(lead);
+  const [sms, email] = await Promise.all([
+    sendSms(text, tenant),
+    sendEmail(text, lead, tenant, { subject: nextStepSubject(lead) }),
+  ]);
+  return { sms, email };
+}
+
+module.exports = {
+  notifyOwner,
+  notificationText,
+  shouldNotify,
+  notifyAllowed,
+  nextStepNotificationText,
+  nextStepSubject,
+  notifyNextStepDue,
+};
