@@ -11,6 +11,7 @@ import LeadList from "./components/LeadList";
 import TodayView from "./components/TodayView";
 import ReportsView from "./components/ReportsView";
 import CalendarView from "./components/CalendarView";
+import SurveyView from "./components/SurveyView";
 import LeadDetail from "./components/LeadDetail";
 import LeadForm from "./components/LeadForm";
 
@@ -266,6 +267,9 @@ export default function App() {
             <button className={view === "calendar" ? "active" : ""} onClick={() => setView("calendar")}>
               <span className="nav-ico">▤</span> {t("nav.calendar")}
             </button>
+            <button className={view === "survey" ? "active" : ""} onClick={() => setView("survey")}>
+              <span className="nav-ico">✎</span> {t("nav.survey")}
+            </button>
           </nav>
           <div className="sidebar-foot">
             <div className="user-chip" title={user.email || ""}>{actorName}</div>
@@ -285,6 +289,7 @@ export default function App() {
                     list: "nav.allLeads",
                     reports: "nav.reports",
                     calendar: "nav.calendar",
+                    survey: "nav.survey",
                   }[view] || "nav.today"
                 )}
               </h1>
@@ -325,6 +330,7 @@ export default function App() {
             )}
             {view === "reports" && <ReportsView leads={filtered} stages={stages} />}
             {view === "calendar" && <CalendarView leads={filtered} tenantId={tenantId} onOpen={setSelected} />}
+            {view === "survey" && <SurveyView tenantId={tenantId} />}
           </main>
         </div>
 

@@ -654,6 +654,21 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 .report-table tbody tr { cursor: default; }
 .report-table tbody tr:hover { background: transparent; }
 
+/* ------------------------------------------------------------ survey */
+.survey-view { display: flex; flex-direction: column; gap: 14px; max-width: 880px; }
+.survey-stats { grid-template-columns: repeat(2, 1fr); }
+.survey-response { padding: 10px 0; border-bottom: 1px solid var(--hairline); }
+.survey-response:last-child { border-bottom: 0; padding-bottom: 2px; }
+.survey-response-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.survey-code { font-weight: 600; font-size: 14.5px; color: var(--ink); }
+.survey-date { color: var(--muted); font-size: 12.5px; }
+.survey-summary { color: var(--slate); font-size: 13.5px; margin-top: 3px; word-break: break-word; }
+.survey-toggle { margin-top: 6px; padding-left: 0; }
+.survey-fields { margin: 8px 0 2px; display: flex; flex-direction: column; gap: 5px; }
+.survey-field { display: flex; gap: 10px; font-size: 13.5px; }
+.survey-field dt { flex: 0 0 170px; min-width: 0; color: var(--muted); }
+.survey-field dd { margin: 0; flex: 1; min-width: 0; color: var(--ink); word-break: break-word; }
+
 /* ---------------------------------------------------------- calendar */
 .calendar-view { max-width: 880px; }
 .calendar-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -693,7 +708,7 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 .sync-manual .sync-url-label { margin-top: 2px; }
 
 @media (max-width: 720px) {
-  .today-view, .reports-view, .calendar-view { max-width: 100%; }
+  .today-view, .reports-view, .calendar-view, .survey-view { max-width: 100%; }
   .today-card { padding: 13px 12px; }
   .task-row { flex-wrap: wrap; }
   .task-actions { width: 100%; }

@@ -83,6 +83,16 @@ const en = {
   "views.filterSource": "Source",
   "views.filterScore": "Score",
   "views.any": "Any",
+  "nav.survey": "Survey",
+  "survey.totalResponses": "Total responses",
+  "survey.responses": "Responses",
+  "survey.callbackTitle": "Callback outcomes",
+  "survey.avgEase": "Average ease rating",
+  "survey.easeValue": "{avg} / 5",
+  "survey.empty": "No survey responses yet. Responses from the public survey page will appear here.",
+  "survey.showAnswers": "Show all answers",
+  "survey.hideAnswers": "Hide answers",
+  "survey.loadError": "Survey responses could not be loaded.",
 };
 
 const tr = {
@@ -156,6 +166,16 @@ const tr = {
   "views.filterSource": "Kaynak",
   "views.filterScore": "Puan",
   "views.any": "Fark etmez",
+  "nav.survey": "Anket",
+  "survey.totalResponses": "Toplam yanıt",
+  "survey.responses": "Yanıtlar",
+  "survey.callbackTitle": "Geri arama sonuçları",
+  "survey.avgEase": "Ortalama kolaylık puanı",
+  "survey.easeValue": "{avg} / 5",
+  "survey.empty": "Henüz anket yanıtı yok. Herkese açık anket sayfasından gelen yanıtlar burada görünecek.",
+  "survey.showAnswers": "Tüm yanıtları göster",
+  "survey.hideAnswers": "Yanıtları gizle",
+  "survey.loadError": "Anket yanıtları yüklenemedi.",
 };
 
 const es = {
@@ -229,6 +249,16 @@ const es = {
   "views.filterSource": "Fuente",
   "views.filterScore": "Puntuación",
   "views.any": "Cualquiera",
+  "nav.survey": "Encuesta",
+  "survey.totalResponses": "Respuestas totales",
+  "survey.responses": "Respuestas",
+  "survey.callbackTitle": "Resultados de devolución de llamada",
+  "survey.avgEase": "Valoración media de facilidad",
+  "survey.easeValue": "{avg} / 5",
+  "survey.empty": "Aún no hay respuestas a la encuesta. Las respuestas de la página pública de la encuesta aparecerán aquí.",
+  "survey.showAnswers": "Mostrar todas las respuestas",
+  "survey.hideAnswers": "Ocultar respuestas",
+  "survey.loadError": "No se pudieron cargar las respuestas de la encuesta.",
 };
 
 const fr = {
@@ -302,6 +332,16 @@ const fr = {
   "views.filterSource": "Source",
   "views.filterScore": "Score",
   "views.any": "Indifférent",
+  "nav.survey": "Sondage",
+  "survey.totalResponses": "Réponses totales",
+  "survey.responses": "Réponses",
+  "survey.callbackTitle": "Résultats des rappels",
+  "survey.avgEase": "Note de facilité moyenne",
+  "survey.easeValue": "{avg} / 5",
+  "survey.empty": "Aucune réponse au sondage pour le moment. Les réponses de la page publique du sondage apparaîtront ici.",
+  "survey.showAnswers": "Afficher toutes les réponses",
+  "survey.hideAnswers": "Masquer les réponses",
+  "survey.loadError": "Impossible de charger les réponses au sondage.",
 };
 
 const pt = {
@@ -375,6 +415,16 @@ const pt = {
   "views.filterSource": "Fonte",
   "views.filterScore": "Pontuação",
   "views.any": "Qualquer",
+  "nav.survey": "Pesquisa",
+  "survey.totalResponses": "Total de respostas",
+  "survey.responses": "Respostas",
+  "survey.callbackTitle": "Resultados de retorno de chamada",
+  "survey.avgEase": "Avaliação média de facilidade",
+  "survey.easeValue": "{avg} / 5",
+  "survey.empty": "Ainda não há respostas à pesquisa. As respostas da página pública da pesquisa aparecerão aqui.",
+  "survey.showAnswers": "Mostrar todas as respostas",
+  "survey.hideAnswers": "Ocultar respostas",
+  "survey.loadError": "Não foi possível carregar as respostas da pesquisa.",
 };
 
 const ar = {
@@ -448,6 +498,16 @@ const ar = {
   "views.filterSource": "المصدر",
   "views.filterScore": "النقاط",
   "views.any": "أي",
+  "nav.survey": "استبيان",
+  "survey.totalResponses": "إجمالي الردود",
+  "survey.responses": "الردود",
+  "survey.callbackTitle": "نتائج معاودة الاتصال",
+  "survey.avgEase": "متوسط تقييم السهولة",
+  "survey.easeValue": "{avg} / 5",
+  "survey.empty": "لا توجد ردود على الاستبيان بعد. ستظهر هنا الردود الواردة من صفحة الاستبيان العامة.",
+  "survey.showAnswers": "إظهار كل الإجابات",
+  "survey.hideAnswers": "إخفاء الإجابات",
+  "survey.loadError": "تعذر تحميل ردود الاستبيان.",
 };
 
 const ru = {
@@ -521,6 +581,16 @@ const ru = {
   "views.filterSource": "Источник",
   "views.filterScore": "Оценка",
   "views.any": "Любой",
+  "nav.survey": "Опрос",
+  "survey.totalResponses": "Всего ответов",
+  "survey.responses": "Ответы",
+  "survey.callbackTitle": "Результаты обратных звонков",
+  "survey.avgEase": "Средняя оценка удобства",
+  "survey.easeValue": "{avg} / 5",
+  "survey.empty": "Ответов на опрос пока нет. Ответы с публичной страницы опроса появятся здесь.",
+  "survey.showAnswers": "Показать все ответы",
+  "survey.hideAnswers": "Скрыть ответы",
+  "survey.loadError": "Не удалось загрузить ответы на опрос.",
 };
 
 const zh = {
@@ -594,6 +664,16 @@ const zh = {
   "views.filterSource": "来源",
   "views.filterScore": "评分",
   "views.any": "任意",
+  "nav.survey": "问卷",
+  "survey.totalResponses": "总回复数",
+  "survey.responses": "回复",
+  "survey.callbackTitle": "回电结果",
+  "survey.avgEase": "平均便利度评分",
+  "survey.easeValue": "{avg} / 5",
+  "survey.empty": "暂无问卷回复。来自公开问卷页面的回复将显示在这里。",
+  "survey.showAnswers": "显示全部答案",
+  "survey.hideAnswers": "隐藏答案",
+  "survey.loadError": "无法加载问卷回复。",
 };
 
 export const NEW_KEYS = { en, tr, es, fr, pt, ar, ru, zh };

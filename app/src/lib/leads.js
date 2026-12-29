@@ -20,6 +20,7 @@ import { normalizePhone, normalizeEmail, normalizeBusinessName, normalizeName } 
 import { buildLeadEdit } from "./leadEdit";
 import { planNextStepSave } from "./nextStepPrompt";
 import { normalizeCalendarSync, normalizeGoogleSync } from "./calendarSync";
+import { isSurveyResponse } from "./survey";
 import { translate, intlLocale } from "./i18n";
 
 export const leadsCollection = (tenantId) => collection(db, "tenants", tenantId, "leads");
@@ -61,6 +62,29 @@ export function subscribeCalls(tenantId, leadId, onData, onError) {
       const calls = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       calls.sort((a, b) => (toDate(b.createdAt) || 0) - (toDate(a.createdAt) || 0));
       onData(calls);
+    },
+    onError
+  );
+}
+
+export const channelLogsCollection = (tenantId) =>
+  collection(db, "tenants", tenantId, "channelLogs");
+
+/**
+ * Real-time subscription to the tenant's public-survey responses.
+ * Anonymous survey answers land in channelLogs via the intake C gate
+ * (see lib/survey.js), mixed in with other channels' C-gated entries,
+ * so the query is a plain newest-first page of the log (single-field
+ * orderBy — no composite index) and the survey rows are picked out
+ * client-side.
+ */
+export function subscribeSurveyResponses(tenantId, onData, onError) {
+  const q = query(channelLogsCollection(tenantId), orderBy("createdAt", "desc"), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const logs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      onData(logs.filter(isSurveyResponse));
     },
     onError
   );
