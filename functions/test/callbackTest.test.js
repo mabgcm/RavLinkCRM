@@ -10,6 +10,7 @@ const {
   parseTime,
   delayHoursBetween,
   normalizeCallbackTest,
+  saveCallbackTest,
 } = require("../lib/callbackTest");
 
 const H = 3600000;
@@ -80,4 +81,55 @@ test("normalizeCallbackTest: validation errors", () => {
   assert.match(normalizeCallbackTest(body({ clinicType: "walk-in" })).error, /clinicType/);
   assert.match(normalizeCallbackTest(body({ calledAt: "soon" })).error, /calledAt/);
   assert.match(normalizeCallbackTest(null).error, /clinicName/);
+});
+
+/** Minimal in-memory Firestore stand-in for the upsert test. */
+function fakeDb() {
+  const docs = new Map();
+  let seq = 0;
+  const col = {
+    where(field, _op, value) {
+      return {
+        limit() {
+          return {
+            async get() {
+              const hits = [...docs.entries()]
+                .filter(([, d]) => d[field] === value)
+                .map(([id, data]) => ({ ref: { id, update: async (patch) => docs.set(id, { ...data, ...patch }) } }));
+              return { empty: hits.length === 0, docs: hits };
+            },
+          };
+        },
+      };
+    },
+    async add(data) {
+      const id = `doc${++seq}`;
+      docs.set(id, data);
+      return { id };
+    },
+  };
+  return { collection: () => col, docs };
+}
+
+test("saveCallbackTest: creates, then upserts on externalId", async () => {
+  const db = fakeDb();
+  const first = await saveCallbackTest(db, "ravlink", body({ externalId: "conv-1" }));
+  assert.equal(first.created, true);
+  assert.equal(db.docs.size, 1);
+
+  const second = await saveCallbackTest(
+    db,
+    "ravlink",
+    body({ externalId: "conv-1", callbackAt: "2026-12-29T18:00:00Z", callbackOutcome: "Booked" })
+  );
+  assert.equal(second.created, false);
+  assert.equal(second.id, first.id);
+  assert.equal(db.docs.size, 1);
+  const stored = db.docs.get(first.id);
+  assert.equal(stored.callbackReceived, true);
+  assert.equal(stored.callbackDelayHours, 4);
+
+  const invalid = await saveCallbackTest(db, "ravlink", body({ clinicName: "" }));
+  assert.match(invalid.error, /clinicName/);
+  assert.equal(db.docs.size, 1);
 });
