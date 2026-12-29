@@ -10,6 +10,11 @@
  *                                            study results (shared secret;
  *                                            NOT a lead intake — writes
  *                                            tenants/{id}/callbackTests)
+ *   POST /elevenLabsStudyWebhook?tenant=ravlink
+ *                                            Post-call webhook for the
+ *                                            callback-study agent ONLY
+ *                                            (own HMAC secret; also writes
+ *                                            tenants/{id}/callbackTests)
  *   POST /sendLeadEmail                      Panel: email a lead (ID token)
  *   GET|POST /exportLeads?type=leads|calls   Panel CSV export (ID token)
  *   GET  /calendarFeed?tenant=&token=        ICS subscription feed for
@@ -48,6 +53,12 @@ const admin = require("firebase-admin");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { processIntake } = require("./lib/intake");
 const { saveCallbackTest } = require("./lib/callbackTest");
+const {
+  STUDY_SECRET_ENV,
+  studyWebhookSecret,
+  verifyStudySignature,
+  processStudyEvent,
+} = require("./lib/elevenlabsStudy");
 const { cleanTranscriptTurns } = require("./lib/transcript");
 const { cleanTranslateRequest } = require("./lib/translate");
 const { planFollowups } = require("./lib/followups");
@@ -284,6 +295,49 @@ exports.callbackTestIntake = onRequest({ region: REGION }, async (req, res) => {
   } catch (err) {
     console.error("[callbackTest] intake failed:", err);
     res.status(500).json({ ok: false, error: "callback test intake failed" });
+  }
+});
+
+/**
+ * POST /elevenLabsStudyWebhook?tenant=ravlink — post-call webhook for
+ * the Barrie clinic callback STUDY agent only (lib/elevenlabsStudy.js).
+ * Auth is the ElevenLabs HMAC signature under the study's OWN secret
+ * (ELEVENLABS_STUDY_WEBHOOK_SECRET) — deliberately not a tenant voice
+ * secret: study calls are not leads and must never enter the intake
+ * pipeline, and the voice secrets must not authorize this surface.
+ * Secret unset → everything is rejected. Events for any other agent
+ * are acknowledged (200) and ignored; payload problems are logged and
+ * answered 200 with a status, never thrown on — only a structurally
+ * unusable body is a 400.
+ */
+exports.elevenLabsStudyWebhook = onRequest({ region: REGION }, async (req, res) => {
+  if (req.method !== "POST") {
+    res.status(405).json({ ok: false, error: "POST only" });
+    return;
+  }
+  if (!studyWebhookSecret()) {
+    console.error(`[elevenlabs-study] ${STUDY_SECRET_ENV} env is not set — rejecting request`);
+    res.status(401).json({ ok: false, error: "unauthorized" });
+    return;
+  }
+  if (!verifyStudySignature(req)) {
+    res.status(401).json({ ok: false, error: "unauthorized" });
+    return;
+  }
+  const body = req.body;
+  if (!body || typeof body !== "object" || (!body.data && !body.conversation_id && !body.agent_id)) {
+    res.status(400).json({ ok: false, error: "malformed payload" });
+    return;
+  }
+  try {
+    const result = await processStudyEvent(db, tenantOf(req), body);
+    if (result.status === "ignored") {
+      console.log("[elevenlabs-study] ignored a post-call event for another agent");
+    }
+    res.status(200).json({ ok: result.status !== "invalid", ...result });
+  } catch (err) {
+    console.error("[elevenlabs-study] webhook failed:", err);
+    res.status(500).json({ ok: false, error: "study webhook failed" });
   }
 });
 
