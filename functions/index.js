@@ -6,6 +6,10 @@
  *   POST /elevenLabsWebhook?tenant=ravlink   ElevenLabs post-call webhook
  *   POST /whatsappIntake?tenant=ravlink      WhatsApp bot intake
  *   POST /emailIntake?tenant=ravlink         Email channel intake
+ *   POST /callbackTestIntake?tenant=ravlink  Barrie clinic callback
+ *                                            study results (shared secret;
+ *                                            NOT a lead intake — writes
+ *                                            tenants/{id}/callbackTests)
  *   POST /sendLeadEmail                      Panel: email a lead (ID token)
  *   GET|POST /exportLeads?type=leads|calls   Panel CSV export (ID token)
  *   GET  /calendarFeed?tenant=&token=        ICS subscription feed for
@@ -43,6 +47,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const admin = require("firebase-admin");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { processIntake } = require("./lib/intake");
+const { saveCallbackTest } = require("./lib/callbackTest");
 const { cleanTranscriptTurns } = require("./lib/transcript");
 const { cleanTranslateRequest } = require("./lib/translate");
 const { planFollowups } = require("./lib/followups");
@@ -247,6 +252,40 @@ exports.whatsappIntake = onRequest({ region: REGION }, (req, res) =>
 exports.siteIntake = onRequest({ region: REGION, cors: true }, (req, res) =>
   handleIntake(req, res, "site", mapWhatsApp(req.body || {}), { siteTokenOk: true })
 );
+
+/**
+ * POST /callbackTestIntake?tenant=ravlink — Barrie clinic callback
+ * study results, posted by the study phone agent (ElevenLabs/Twilio)
+ * or a test script. Auth is the master intake shared secret ONLY
+ * (x-intake-secret header) — the public site token does not unlock
+ * this endpoint. This is NOT a lead intake: the payload is one test
+ * call's result (lib/callbackTest.js), stored under
+ * tenants/{tenant}/callbackTests for the panel's Callback Test view.
+ * The study posts twice per call — once after the outbound call, once
+ * when the callback arrives — so a repeated `externalId` updates the
+ * same record instead of duplicating it.
+ */
+exports.callbackTestIntake = onRequest({ region: REGION }, async (req, res) => {
+  if (req.method !== "POST") {
+    res.status(405).json({ ok: false, error: "POST only" });
+    return;
+  }
+  if (!authorized(req)) {
+    res.status(401).json({ ok: false, error: "unauthorized" });
+    return;
+  }
+  try {
+    const result = await saveCallbackTest(db, tenantOf(req), req.body || {});
+    if (result.error) {
+      res.status(400).json({ ok: false, error: result.error });
+      return;
+    }
+    res.status(200).json({ ok: true, id: result.id, created: result.created });
+  } catch (err) {
+    console.error("[callbackTest] intake failed:", err);
+    res.status(500).json({ ok: false, error: "callback test intake failed" });
+  }
+});
 
 /**
  * POST /emailIntake?tenant=ravlink — email channel intake.

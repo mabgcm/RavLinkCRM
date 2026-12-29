@@ -669,6 +669,11 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 .survey-field dt { flex: 0 0 170px; min-width: 0; color: var(--muted); }
 .survey-field dd { margin: 0; flex: 1; min-width: 0; color: var(--ink); word-break: break-word; }
 
+/* ------------------------------------------------------- callback test */
+/* The Callback Test view reuses the survey list markup above; only the
+   three-up stats grid is its own. */
+.callback-stats { grid-template-columns: repeat(3, 1fr); }
+
 /* ---------------------------------------------------------- calendar */
 .calendar-view { max-width: 880px; }
 .calendar-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }

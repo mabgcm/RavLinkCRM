@@ -90,6 +90,25 @@ export function subscribeSurveyResponses(tenantId, onData, onError) {
   );
 }
 
+export const callbackTestsCollection = (tenantId) =>
+  collection(db, "tenants", tenantId, "callbackTests");
+
+/**
+ * Real-time subscription to the tenant's callback-test records (Barrie
+ * clinic callback study). Records are written by the callbackTestIntake
+ * endpoint into their own collection (see lib/callbackTest.js), so —
+ * unlike survey responses — no client-side picking is needed: a plain
+ * newest-first page (single-field orderBy, no composite index).
+ */
+export function subscribeCallbackTests(tenantId, onData, onError) {
+  const q = query(callbackTestsCollection(tenantId), orderBy("createdAt", "desc"), limit(300));
+  return onSnapshot(
+    q,
+    (snap) => onData(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    onError
+  );
+}
+
 const FUNCTIONS_BASE = "https://northamerica-northeast2-ravlink-crm.cloudfunctions.net";
 
 /**

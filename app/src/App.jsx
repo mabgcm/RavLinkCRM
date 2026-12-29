@@ -12,6 +12,7 @@ import TodayView from "./components/TodayView";
 import ReportsView from "./components/ReportsView";
 import CalendarView from "./components/CalendarView";
 import SurveyView from "./components/SurveyView";
+import CallbackTestView from "./components/CallbackTestView";
 import LeadDetail from "./components/LeadDetail";
 import LeadForm from "./components/LeadForm";
 
@@ -270,6 +271,9 @@ export default function App() {
             <button className={view === "survey" ? "active" : ""} onClick={() => setView("survey")}>
               <span className="nav-ico">✎</span> {t("nav.survey")}
             </button>
+            <button className={view === "callbackTest" ? "active" : ""} onClick={() => setView("callbackTest")}>
+              <span className="nav-ico">☎</span> {t("nav.callbackTest")}
+            </button>
           </nav>
           <div className="sidebar-foot">
             <div className="user-chip" title={user.email || ""}>{actorName}</div>
@@ -290,6 +294,7 @@ export default function App() {
                     reports: "nav.reports",
                     calendar: "nav.calendar",
                     survey: "nav.survey",
+                    callbackTest: "nav.callbackTest",
                   }[view] || "nav.today"
                 )}
               </h1>
@@ -331,6 +336,7 @@ export default function App() {
             {view === "reports" && <ReportsView leads={filtered} stages={stages} />}
             {view === "calendar" && <CalendarView leads={filtered} tenantId={tenantId} onOpen={setSelected} />}
             {view === "survey" && <SurveyView tenantId={tenantId} />}
+            {view === "callbackTest" && <CallbackTestView tenantId={tenantId} />}
           </main>
         </div>
 
