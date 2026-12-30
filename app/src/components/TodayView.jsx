@@ -273,11 +273,11 @@ export default function TodayView({
   return (
     <div className="today-view dash-view">
       <header className="dash-greeting">
+        <p className="dash-date">{dateLine}</p>
         <h2 className="dash-greeting-title">
           {greeting}
           {firstName ? `, ${firstName}` : ""}
         </h2>
-        <p className="dash-date">{dateLine}</p>
         <p className="dash-summary">
           {t("dash.summary", {
             appointments: counts.appointmentsToday,

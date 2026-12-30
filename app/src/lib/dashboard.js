@@ -44,8 +44,10 @@ export function greetingPeriod(now = new Date()) {
   return "evening";
 }
 
-// Blue-family shades for active donut segments (Royal Signal family).
-const ACTIVE_SHADES = ["#145aff", "#3b82f6", "#0099ff", "#7fb0ff", "#0f46cc", "#5ad1ff", "#a8c6ff"];
+// Blue-family shades for active donut segments: ONE refined ramp in
+// the Royal Signal family (OKLCH hue 260), evenly stepped from Royal
+// itself toward pale — never a jumpy mix of unrelated blues.
+const ACTIVE_SHADES = ["#145aff", "#297cff", "#4d93ff", "#6ca7ff", "#88b8ff", "#a1c7ff", "#b7d4ff"];
 
 /**
  * Donut colour for one active segment: nurture keeps stageColor's
