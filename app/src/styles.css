@@ -248,11 +248,11 @@ label.checkbox input { width: auto; }
 .board-empty { color: var(--muted); font-size: 13px; text-align: center; padding: 12px 0; }
 
 .lead-card {
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
   padding: 12px 14px; cursor: grab; box-shadow: var(--shadow-sm);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color 0.15s;
 }
-.lead-card:hover { border-color: #c3d4fe; box-shadow: var(--shadow-md); }
+.lead-card:hover { border-color: #c3d4fe; }
 .lead-card:active { cursor: grabbing; }
 .lead-card-dragging { opacity: 0.45; }
 .board-col-drop .board-col-body {
@@ -561,13 +561,13 @@ label.checkbox input { width: auto; }
 /* Today / Reports / Calendar screens, saved-view tabs and filters.
    Added with the F4–F7 feature pack; reuses the design tokens above. */
 
-/* Overdue emphasis — also used on board cards (general classes). */
-.task-overdue,
+/* Overdue emphasis on board cards. (The task-row flavour lives with
+   the task rules below — it must come AFTER .task-row in source
+   order, see the note there.) */
 .lead-card-overdue {
   background: #fef2f1;
   border-left: 4px solid var(--coral);
 }
-.task-overdue { border: 1px solid #f3c1bd; border-left: 4px solid var(--coral); border-radius: 12px; }
 
 /* ------------------------------------------------------------ today */
 .today-view { display: flex; flex-direction: column; gap: 14px; max-width: 880px; }
@@ -602,6 +602,16 @@ label.checkbox input { width: auto; }
 .task-link a { color: var(--royal); font-weight: 500; }
 /* An appointment task starting within the hour (Today view). */
 .task-soon { border-left: 4px solid var(--amber, #ffa64d); }
+
+/* Overdue task rows. This block MUST stay after .task-row: both are
+   single-class specificity, so source order decides — .task-row's
+   background/border shorthand silently overrode the overdue
+   treatment when this rule sat earlier in the file (the dashboard
+   agenda needed a scoped workaround, now removed). */
+.task-overdue {
+  background: #fef2f1;
+  border: 1px solid #f3c1bd; border-left: 4px solid var(--coral); border-radius: 12px;
+}
 
 /* ------------------------------------------- stage-move prompt */
 .stage-move-fields { display: grid; gap: 12px; margin-bottom: 10px; text-align: left; }
@@ -646,7 +656,7 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 .report-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .report-stat {
   background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
-  padding: 14px 16px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 3px;
+  padding: 16px 18px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 3px;
 }
 .report-stat-value { font-size: 22px; font-weight: 600; color: var(--ink); letter-spacing: -0.02em; }
 .report-stat-label { color: var(--muted); font-size: 12.5px; }
@@ -772,7 +782,7 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 /* ------------------------------------------------ setup checklist strip */
 .setup-strip {
   background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
-  box-shadow: var(--shadow-sm); padding: 14px 16px; margin-bottom: 12px;
+  box-shadow: var(--shadow-sm); padding: 16px 18px; margin-bottom: 12px;
 }
 .setup-strip-head { display: flex; align-items: center; gap: 10px; }
 .setup-strip-head strong { color: var(--ink); font-size: 15px; font-weight: 600; }
@@ -807,7 +817,7 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 .lead-card-overdue .lead-card-next { color: var(--red); }
 .board-empty-add {
   border: 1.5px dashed var(--border-strong); background: transparent; color: var(--muted);
-  border-radius: var(--radius); padding: 14px 10px; font-size: 13.5px; font-weight: 500;
+  border-radius: 16px; padding: 14px 10px; font-size: 13.5px; font-weight: 500;
   cursor: pointer; width: 100%; opacity: 0.75;
 }
 .board-empty-add:hover { color: var(--royal); border-color: var(--royal); opacity: 1; }
@@ -847,7 +857,7 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 
 /* Auto summary box at the top of the timeline */
 .detail-auto-summary {
-  background: var(--wash); border: 1px solid #d7e3fe; border-radius: var(--radius);
+  background: var(--wash); border: 1px solid #d7e3fe; border-radius: 16px;
   padding: 11px 13px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 5px;
   font-size: 14px;
 }
@@ -996,12 +1006,6 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 .dash-week-today .dash-week-dot-off { background: rgba(255, 255, 255, 0.4); }
 
 .today-count-alert { background: var(--red-soft); color: var(--red); }
-/* The base .task-row rule sits later in this file than .task-overdue
-   and silently overrides its background/border (equal specificity) —
-   re-assert the overdue treatment inside the dashboard agenda. */
-.dash-agenda .task-overdue {
-  background: #fef2f1; border: 1px solid #f3c1bd; border-left: 4px solid var(--coral);
-}
 .dash-agenda-block { margin-top: 16px; }
 .dash-agenda-sub {
   margin: 0 0 10px; font-size: 13.5px; font-weight: 600; color: var(--ink);
