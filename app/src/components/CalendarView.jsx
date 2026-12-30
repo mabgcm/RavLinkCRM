@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   CalendarDays,
   CalendarRange,
   CalendarClock,
@@ -397,47 +398,62 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
               {!google.connected ? (
                 <>
                   <p className="today-note">{t("sync.googleIntro")}</p>
-                  <button
-                    className="btn btn-primary"
-                    disabled={googleBusy}
-                    onClick={connectGoogle}
-                  >
-                    {t("sync.googleConnect")}
-                  </button>
+                  <div className="sync-actions">
+                    <button
+                      className="btn btn-primary"
+                      disabled={googleBusy}
+                      onClick={connectGoogle}
+                    >
+                      {t("sync.googleConnect")}
+                    </button>
+                  </div>
                 </>
               ) : (
                 <>
-                  <p className="today-note">
-                    {t("sync.googleConnected", { email: google.email || "Google" })}
-                  </p>
-                  <p className="today-note">
-                    {google.lastSyncAtMs
-                      ? `${t("sync.googleLastSync")}: ${new Date(google.lastSyncAtMs).toLocaleString(intlLocale(lang), { dateStyle: "medium", timeStyle: "short" })}`
-                      : t("sync.googleNever")}
-                  </p>
+                  <ul className="sync-status">
+                    <li>
+                      <span className="sync-dot sync-dot-on" aria-hidden="true" />
+                      <span>{t("sync.googleConnected", { email: google.email || "Google" })}</span>
+                    </li>
+                    <li>
+                      <span className="sync-status-label">{t("sync.googleLastSync")}</span>
+                      <span className="sync-status-value">
+                        {google.lastSyncAtMs
+                          ? new Date(google.lastSyncAtMs).toLocaleString(intlLocale(lang), { dateStyle: "medium", timeStyle: "short" })
+                          : t("sync.googleNever")}
+                      </span>
+                    </li>
+                  </ul>
                   {google.lastSyncError && (
                     <p className="today-note sync-warn">{google.lastSyncError}</p>
                   )}
                   <div className="sync-actions">
-                    <button className="btn btn-small" disabled={googleBusy} onClick={syncGoogleNow}>
+                    <button className="btn btn-primary" disabled={googleBusy} onClick={syncGoogleNow}>
                       {t("sync.googleSyncNow")}
                     </button>
-                    <button className="btn btn-small" disabled={googleBusy} onClick={disconnectGoogle}>
+                    <button className="btn btn-danger" disabled={googleBusy} onClick={disconnectGoogle}>
                       {t("sync.googleDisconnect")}
                     </button>
                   </div>
                 </>
               )}
-              {googleNote && <p className="today-note">{googleNote}</p>}
+              {googleNote && <p className="today-note sync-note">{googleNote}</p>}
             </div>
           )}
           {!sync.token ? (
-            <button className="btn btn-primary" disabled={syncBusy} onClick={enableSync}>
-              {t("sync.enable")}
-            </button>
+            <div className="sync-actions">
+              <button className="btn btn-primary" disabled={syncBusy} onClick={enableSync}>
+                {t("sync.enable")}
+              </button>
+            </div>
           ) : (
             <>
-              <p className="today-note">{sync.enabled ? t("sync.active") : t("sync.paused")}</p>
+              <ul className="sync-status">
+                <li>
+                  <span className={`sync-dot ${sync.enabled ? "sync-dot-on" : "sync-dot-off"}`} aria-hidden="true" />
+                  <span>{sync.enabled ? t("sync.active") : t("sync.paused")}</span>
+                </li>
+              </ul>
               {sync.enabled && (
                 <>
                   <div className="sync-subscribe-actions">
@@ -446,7 +462,10 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
                     </a>
                   </div>
                   <details className="sync-manual">
-                    <summary>{t("sync.manualToggle")}</summary>
+                    <summary>
+                      {t("sync.manualToggle")}
+                      <ChevronDown className="sync-manual-chevron" size={16} strokeWidth={1.8} aria-hidden />
+                    </summary>
                     <label className="sync-url-label">{t("sync.urlLabel")}</label>
                     <div className="sync-url-row">
                       <input
@@ -456,7 +475,7 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
                         value={feedUrl}
                         onFocus={(e) => e.target.select()}
                       />
-                      <button className="btn btn-small" onClick={copyUrl}>
+                      <button className="btn" onClick={copyUrl}>
                         {copied ? t("sync.copied") : t("sync.copy")}
                       </button>
                     </div>
@@ -467,25 +486,25 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
               )}
               <div className="sync-actions">
                 {sync.enabled ? (
-                  <button className="btn btn-small" disabled={syncBusy} onClick={() => saveSync({ enabled: false })}>
+                  <button className="btn btn-danger" disabled={syncBusy} onClick={() => saveSync({ enabled: false })}>
                     {t("sync.disable")}
                   </button>
                 ) : (
-                  <button className="btn btn-small" disabled={syncBusy} onClick={enableSync}>
+                  <button className="btn btn-primary" disabled={syncBusy} onClick={enableSync}>
                     {t("sync.enable")}
                   </button>
                 )}
                 {!confirmingRegen ? (
-                  <button className="btn btn-small" disabled={syncBusy} onClick={() => setConfirmingRegen(true)}>
+                  <button className="btn" disabled={syncBusy} onClick={() => setConfirmingRegen(true)}>
                     {t("sync.regenerate")}
                   </button>
                 ) : (
                   <>
                     <span className="sync-warn">{t("sync.regenWarn")}</span>
-                    <button className="btn btn-small" disabled={syncBusy} onClick={regenerate}>
+                    <button className="btn btn-danger" disabled={syncBusy} onClick={regenerate}>
                       {t("sync.regenConfirm")}
                     </button>
-                    <button className="btn btn-small" disabled={syncBusy} onClick={() => setConfirmingRegen(false)}>
+                    <button className="btn" disabled={syncBusy} onClick={() => setConfirmingRegen(false)}>
                       {t("sync.cancel")}
                     </button>
                   </>

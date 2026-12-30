@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
 import { makeStageId } from "../lib/constants";
 import { saveTenantStages, reassignStageLeads } from "../lib/leads";
 import { useLang } from "../lib/i18n";
@@ -126,7 +126,7 @@ export function StageManagerPanel({ tenantId, stages, leads, onClose, onSaved, o
       {!deleteTarget ? (
         <>
           <h3>{t("sm.title")}</h3>
-          <p>{t("sm.intro")}</p>
+          <p className="card-desc">{t("sm.intro")}</p>
           <div className="stage-list">
             {stages.map((stage, i) => (
               <div className="stage-row" key={stage.id}>
@@ -159,12 +159,15 @@ export function StageManagerPanel({ tenantId, stages, leads, onClose, onSaved, o
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
             />
-            <select value={newPos} onChange={(e) => setNewPos(e.target.value)} aria-label={t("sm.positionAria")}>
-              <option value="end">{t("sm.atEnd")}</option>
-              {stages.map((s) => (
-                <option key={s.id} value={s.id}>{t("sm.before", { label: s.label })}</option>
-              ))}
-            </select>
+            <span className="select-wrap">
+              <select value={newPos} onChange={(e) => setNewPos(e.target.value)} aria-label={t("sm.positionAria")}>
+                <option value="end">{t("sm.atEnd")}</option>
+                {stages.map((s) => (
+                  <option key={s.id} value={s.id}>{t("sm.before", { label: s.label })}</option>
+                ))}
+              </select>
+              <ChevronDown className="select-chevron" size={16} strokeWidth={1.8} aria-hidden />
+            </span>
             <button type="submit" className="btn btn-primary" disabled={busy}>{t("sm.addStage")}</button>
           </form>
           {error && <p className="confirm-error">{error}</p>}
@@ -180,13 +183,16 @@ export function StageManagerPanel({ tenantId, stages, leads, onClose, onSaved, o
           {countOf(deleteTarget.id) > 0 ? (
             <>
               <p>{t("sm.deleteHasLeads", { count: countOf(deleteTarget.id) })}</p>
-              <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label={t("sm.moveLeadsAria")}>
-                {stages
-                  .filter((s) => s.id !== deleteTarget.id)
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>{s.label}</option>
-                  ))}
-              </select>
+              <span className="select-wrap">
+                <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label={t("sm.moveLeadsAria")}>
+                  {stages
+                    .filter((s) => s.id !== deleteTarget.id)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>{s.label}</option>
+                    ))}
+                </select>
+                <ChevronDown className="select-chevron" size={16} strokeWidth={1.8} aria-hidden />
+              </span>
             </>
           ) : (
             <p>{t("sm.deleteEmpty")}</p>

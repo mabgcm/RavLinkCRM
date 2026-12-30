@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { DEFAULT_SCORING } from "../lib/constants";
 import { saveTenantScoring } from "../lib/leads";
 import { useLang } from "../lib/i18n";
@@ -66,7 +67,7 @@ export function ScoringSettingsForm({ tenantId, scoring, onClose, onSaved, onBus
   return (
     <>
       <h3>{t("scoring.title")}</h3>
-      <p>{t("scoring.intro")}</p>
+      <p className="card-desc">{t("scoring.intro")}</p>
       <form onSubmit={onSave} className="scoring-form">
         <label>
           {t("scoring.aMaxMonths")}
@@ -89,17 +90,23 @@ export function ScoringSettingsForm({ tenantId, scoring, onClose, onSaved, onBus
         </label>
         <label>
           {t("scoring.outOfArea")}
-          <select value={outOfArea} onChange={(e) => setOutOfArea(e.target.value)}>
-            <option value="c">{t("scoring.reject")}</option>
-            <option value="b">{t("scoring.keepB")}</option>
-          </select>
+          <span className="select-wrap">
+            <select value={outOfArea} onChange={(e) => setOutOfArea(e.target.value)}>
+              <option value="c">{t("scoring.reject")}</option>
+              <option value="b">{t("scoring.keepB")}</option>
+            </select>
+            <ChevronDown className="select-chevron" size={16} strokeWidth={1.8} aria-hidden />
+          </span>
         </label>
         <label>
           {t("scoring.serviceNotOffered")}
-          <select value={notOffered} onChange={(e) => setNotOffered(e.target.value)}>
-            <option value="c">{t("scoring.reject")}</option>
-            <option value="b">{t("scoring.keepB")}</option>
-          </select>
+          <span className="select-wrap">
+            <select value={notOffered} onChange={(e) => setNotOffered(e.target.value)}>
+              <option value="c">{t("scoring.reject")}</option>
+              <option value="b">{t("scoring.keepB")}</option>
+            </select>
+            <ChevronDown className="select-chevron" size={16} strokeWidth={1.8} aria-hidden />
+          </span>
         </label>
         {error && <p className="confirm-error">{error}</p>}
         <div className="confirm-actions">

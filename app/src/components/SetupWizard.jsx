@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import {
   saveSetupState,
   saveTenantBusinessSettings,
@@ -345,29 +345,35 @@ export default function SetupWizard({
             </label>
             <label>
               {t("scoring.outOfArea")}
-              <select
-                className={`input${invalid("outOfArea")}`}
-                value={scoringForm.outOfArea}
-                onChange={(e) =>
-                  setScoringForm({ ...scoringForm, outOfArea: e.target.value })
-                }
-              >
-                <option value="c">{t("scoring.reject")}</option>
-                <option value="b">{t("scoring.keepB")}</option>
-              </select>
+              <span className="select-wrap">
+                <select
+                  className={`input${invalid("outOfArea")}`}
+                  value={scoringForm.outOfArea}
+                  onChange={(e) =>
+                    setScoringForm({ ...scoringForm, outOfArea: e.target.value })
+                  }
+                >
+                  <option value="c">{t("scoring.reject")}</option>
+                  <option value="b">{t("scoring.keepB")}</option>
+                </select>
+                <ChevronDown className="select-chevron" size={16} strokeWidth={1.8} aria-hidden />
+              </span>
             </label>
             <label>
               {t("scoring.serviceNotOffered")}
-              <select
-                className={`input${invalid("serviceNotOffered")}`}
-                value={scoringForm.serviceNotOffered}
-                onChange={(e) =>
-                  setScoringForm({ ...scoringForm, serviceNotOffered: e.target.value })
-                }
-              >
-                <option value="c">{t("scoring.reject")}</option>
-                <option value="b">{t("scoring.keepB")}</option>
-              </select>
+              <span className="select-wrap">
+                <select
+                  className={`input${invalid("serviceNotOffered")}`}
+                  value={scoringForm.serviceNotOffered}
+                  onChange={(e) =>
+                    setScoringForm({ ...scoringForm, serviceNotOffered: e.target.value })
+                  }
+                >
+                  <option value="c">{t("scoring.reject")}</option>
+                  <option value="b">{t("scoring.keepB")}</option>
+                </select>
+                <ChevronDown className="select-chevron" size={16} strokeWidth={1.8} aria-hidden />
+              </span>
             </label>
           </div>
         )}
