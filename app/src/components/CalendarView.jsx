@@ -6,14 +6,17 @@ import {
   CalendarDays,
   CalendarRange,
   CalendarClock,
+  ListTodo,
 } from "lucide-react";
 import {
   appointmentsByDay,
+  nextStepsByDay,
   buildMonth,
   buildWeek,
   shiftMonth,
   shiftDays,
   dayKey,
+  timeMs,
 } from "../lib/calendar";
 import {
   toDate,
@@ -34,8 +37,11 @@ import Avatar from "./Avatar";
 
 /**
  * Calendar screen (F7): Monday-start month grid of appointments
- * (leads.appointmentAt). Clicking a day lists that day's appointments
- * underneath; month navigation + a jump back to today.
+ * (leads.appointmentAt). Dated next steps (leads.nextStepAt) ride
+ * along in every mode as a distinct task-style item (ListTodo icon,
+ * step text + lead name) — the calendar is where dated work shows.
+ * Clicking a day lists that day's items underneath; month navigation
+ * + a jump back to today.
  *
  * Below the grid, the calendar-sync card manages the tenant's ICS
  * subscription (tenants/{id}/settings/calendar { token, enabled } —
@@ -156,16 +162,17 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
   const [mode, setMode] = useState("month");
 
   const byDay = useMemo(() => appointmentsByDay(leads), [leads]);
+  const stepsByDay = useMemo(() => nextStepsByDay(leads), [leads]);
   const weeks = useMemo(
-    () => buildMonth(cursor.year, cursor.month, byDay, today),
-    [cursor, byDay, today]
+    () => buildMonth(cursor.year, cursor.month, byDay, today, stepsByDay),
+    [cursor, byDay, today, stepsByDay]
   );
   // The focus date every mode agrees on: the selected day. Week and
   // day modes are built around it; month mode around `cursor`.
   const focusDate = useMemo(() => new Date(`${selectedKey}T12:00:00`), [selectedKey]);
   const weekCells = useMemo(
-    () => buildWeek(focusDate, byDay, today),
-    [focusDate, byDay, today]
+    () => buildWeek(focusDate, byDay, today, stepsByDay),
+    [focusDate, byDay, today, stepsByDay]
   );
 
   const locale = intlLocale(lang);
@@ -180,6 +187,14 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
   }, [locale]);
 
   const selected = byDay[selectedKey] || [];
+  const selectedSteps = stepsByDay[selectedKey] || [];
+  // One time-ordered stream per day surface: appointments and next
+  // steps interleaved by their stored instants.
+  const mergedDay = (appts, steps) => [
+    ...appts.map((lead) => ({ kind: "appt", lead, ms: timeMs(lead.appointmentAt) ?? 0 })),
+    ...steps.map((lead) => ({ kind: "step", lead, ms: timeMs(lead.nextStepAt) ?? 0 })),
+  ].sort((a, b) => a.ms - b.ms);
+  const selectedMerged = mergedDay(selected, selectedSteps);
   const selectedLabel = selectedKey
     ? new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(`${selectedKey}T12:00:00`))
     : "";
@@ -261,6 +276,27 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
     );
   }
 
+  /** A dated next step as a day-list row: task icon in place of the
+      avatar, the step text as the title, the lead it belongs to in
+      the meta line. Clicking opens the lead, like an appointment. */
+  function nextStepRow(lead, { hideTime = false } = {}) {
+    const d = toDate(lead.nextStepAt);
+    const meta = [
+      hideTime ? "" : d ? timeFmt.format(d) : "",
+      lead.name || "",
+      lead.businessName || "",
+    ].filter(Boolean).join(" · ");
+    return (
+      <div className="task-row task-row-step" key={`step-${lead.id}`} onClick={() => onOpen && onOpen(lead)}>
+        <span className="step-ico"><ListTodo size={16} strokeWidth={1.8} aria-hidden /></span>
+        <div className="task-main">
+          <div className="task-title">{lead.nextStep || lead.name || t("card.unnamed")}</div>
+          {meta && <div className="task-meta">{meta}</div>}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="calendar-view">
       <div className="calendar-head">
@@ -306,27 +342,34 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
               onClick={() => setSelectedKey(cell.key)}
             >
               <span className="calendar-day-num">{cell.day}</span>
-              {cell.appointments.length > 0 && (
+              {mergedDay(cell.appointments, cell.nextSteps).length > 0 && (
                 <span className="calendar-chips">
-                  {cell.appointments.slice(0, 3).map((a) => {
-                    const d = toDate(a.appointmentAt);
+                  {mergedDay(cell.appointments, cell.nextSteps).slice(0, 3).map((e) => {
+                    const d = toDate(e.kind === "appt" ? e.lead.appointmentAt : e.lead.nextStepAt);
                     return (
                       <span
-                        key={a.id}
-                        className="calendar-chip"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (onOpen) onOpen(a);
+                        key={`${e.kind}-${e.lead.id}`}
+                        className={`calendar-chip${e.kind === "step" ? " calendar-chip-step" : ""}`}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          if (onOpen) onOpen(e.lead);
                         }}
                       >
+                        {e.kind === "step" && (
+                          <ListTodo className="calendar-chip-ico" size={11} strokeWidth={2} aria-hidden />
+                        )}
                         <span className="calendar-chip-time">{d ? timeFmt.format(d) : ""}</span>
-                        <span className="calendar-chip-name">{a.name || t("card.unnamed")}</span>
+                        <span className="calendar-chip-name">
+                          {e.kind === "step"
+                            ? e.lead.nextStep || e.lead.name || t("card.unnamed")
+                            : e.lead.name || t("card.unnamed")}
+                        </span>
                       </span>
                     );
                   })}
-                  {cell.appointments.length > 3 && (
+                  {mergedDay(cell.appointments, cell.nextSteps).length > 3 && (
                     <span className="calendar-more">
-                      {t("calendar.moreCount", { n: cell.appointments.length - 3 })}
+                      {t("calendar.moreCount", { n: mergedDay(cell.appointments, cell.nextSteps).length - 3 })}
                     </span>
                   )}
                 </span>
@@ -352,14 +395,28 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
                 <span className="cal-week-num">{cell.day}</span>
               </button>
               <div className="cal-week-body">
-                {cell.appointments.length ? (
-                  cell.appointments.map((lead) => {
-                    const d = toDate(lead.appointmentAt);
+                {mergedDay(cell.appointments, cell.nextSteps).length ? (
+                  mergedDay(cell.appointments, cell.nextSteps).map((e) => {
+                    const d = toDate(e.kind === "appt" ? e.lead.appointmentAt : e.lead.nextStepAt);
+                    if (e.kind === "step") {
+                      return (
+                        <button key={`step-${e.lead.id}`} className="cal-appt cal-appt-step" onClick={() => onOpen && onOpen(e.lead)}>
+                          <span className="cal-appt-time">
+                            <ListTodo className="cal-appt-ico" size={12} strokeWidth={2} aria-hidden />
+                            {d ? timeFmt.format(d) : ""}
+                          </span>
+                          <span className="cal-appt-name">{e.lead.nextStep || e.lead.name || t("card.unnamed")}</span>
+                          <span className="cal-appt-biz">
+                            {[e.lead.name || "", e.lead.businessName || ""].filter(Boolean).join(" · ")}
+                          </span>
+                        </button>
+                      );
+                    }
                     return (
-                      <button key={lead.id} className="cal-appt" onClick={() => onOpen && onOpen(lead)}>
+                      <button key={e.lead.id} className="cal-appt" onClick={() => onOpen && onOpen(e.lead)}>
                         <span className="cal-appt-time">{d ? timeFmt.format(d) : ""}</span>
-                        <span className="cal-appt-name">{lead.name || t("card.unnamed")}</span>
-                        {lead.businessName && <span className="cal-appt-biz">{lead.businessName}</span>}
+                        <span className="cal-appt-name">{e.lead.name || t("card.unnamed")}</span>
+                        {e.lead.businessName && <span className="cal-appt-biz">{e.lead.businessName}</span>}
                       </button>
                     );
                   })
@@ -374,13 +431,17 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
 
       {mode === "day" && (
         <section className="today-card cal-day">
-          {selected.length ? (
-            selected.map((lead) => {
-              const d = toDate(lead.appointmentAt);
+          {selectedMerged.length ? (
+            selectedMerged.map((e) => {
+              const d = toDate(e.kind === "appt" ? e.lead.appointmentAt : e.lead.nextStepAt);
               return (
-                <div className="cal-day-item" key={lead.id}>
+                <div className="cal-day-item" key={`${e.kind}-${e.lead.id}`}>
                   <span className="cal-day-time">{d ? timeFmt.format(d) : ""}</span>
-                  <div className="cal-day-body">{appointmentRow(lead, { hideTime: true })}</div>
+                  <div className="cal-day-body">
+                    {e.kind === "appt"
+                      ? appointmentRow(e.lead, { hideTime: true })
+                      : nextStepRow(e.lead, { hideTime: true })}
+                  </div>
                 </div>
               );
             })
@@ -393,8 +454,10 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
       {mode !== "day" && (
         <section className="today-card calendar-day-list">
           <h2 className="today-card-title">{t("calendar.appointmentsOn", { date: selectedLabel })}</h2>
-          {selected.length ? (
-            selected.map((lead) => appointmentRow(lead))
+          {selectedMerged.length ? (
+            selectedMerged.map((e) =>
+              e.kind === "appt" ? appointmentRow(e.lead) : nextStepRow(e.lead)
+            )
           ) : (
             <p className="today-empty">{t("calendar.noAppointments")}</p>
           )}

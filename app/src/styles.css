@@ -332,14 +332,17 @@ label.checkbox input { width: auto; }
 .detail-sub { color: var(--muted); font-size: 13px; margin-top: 2px; word-break: break-word; }
 .detail-close { display: inline-flex; align-items: center; justify-content: center; padding: 6px; }
 
-/* Stage tracker under the detail header (segmented progress bar). */
+/* Stage tracker under the detail header (segmented progress bar).
+   The steps are a tidy pill GROUP: natural width, one size, even
+   gaps — never flex-stretched to fill the row (the stretched look
+   read as a broken table, not a tracker). */
 .stage-tracker {
-  display: flex; gap: 3px; padding: 14px 24px 0; flex-wrap: wrap;
+  display: flex; gap: 6px; padding: 14px 24px 0; flex-wrap: wrap;
 }
 .stage-step {
-  flex: 1 1 auto; min-width: 74px; border: 1px solid var(--border);
+  flex: 0 1 auto; border: 1px solid var(--border);
   background: var(--fog); color: var(--slate); font-size: 12px; font-weight: 600;
-  padding: 7px 6px; cursor: pointer; text-align: center;
+  padding: 7px 14px; cursor: pointer; text-align: center;
   border-radius: 9999px; transition: filter 0.15s, background 0.15s;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -351,12 +354,17 @@ label.checkbox input { width: auto; }
   color: var(--ink); margin: 0 0 10px; font-size: 12.5px; font-weight: 600;
   text-transform: uppercase; letter-spacing: 0.6px;
 }
-.detail-row { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px dashed var(--border); font-size: 14px; }
+.detail-row { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--border); font-size: 14px; }
 .detail-row:last-child { border-bottom: 0; }
 .detail-label { width: 128px; flex-shrink: 0; color: var(--muted); font-size: 13px; padding-top: 1px; }
-.detail-value { flex: 1; word-break: break-word; }
+.detail-value { flex: 1; min-width: 0; word-break: break-word; }
 .inline-edit { display: flex; gap: 6px; }
 .inline-edit input { flex: 1; }
+/* The next-step editor is ONE designed input group: step text, its
+   datetime and Save on a single 40px line (wraps on narrow panels). */
+.nextstep-edit { align-items: center; gap: 8px; flex-wrap: wrap; }
+.nextstep-edit .nextstep-text { flex: 1 1 170px; }
+.nextstep-edit .nextstep-date { flex: 0 1 216px; width: auto; }
 
 .timeline { margin-top: 24px; padding: 0 24px; }
 .note-form { display: flex; gap: 8px; margin-bottom: 14px; }
@@ -475,6 +483,44 @@ label.checkbox input { width: auto; }
 }
 /* Card description line under a section title (scoring / stages). */
 .card-desc { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin: 0 0 16px; }
+/* The same control language inside the lead detail panel (2026-12-29
+   detail pass): the view rows' selects/editors and the full edit
+   form speak exactly the Settings/wizard language — 40px controls,
+   8px radius, 14px/500 text, the azure focus ring. Labels in rows
+   that carry a 40px control centre against it. */
+.detail-value select,
+.detail-value input,
+.lead-edit-form input:not([type="checkbox"]),
+.lead-edit-form select {
+  height: 40px; padding-top: 0; padding-bottom: 0; font-size: 14px; font-weight: 500; border-radius: 8px;
+  transition: border-color 180ms ease-out, box-shadow 180ms ease-out;
+}
+.lead-edit-form textarea {
+  font-size: 14px; font-weight: 500; border-radius: 8px;
+  transition: border-color 180ms ease-out, box-shadow 180ms ease-out;
+}
+.lead-edit-form > label { font-size: 12.5px; font-weight: 600; color: var(--slate); gap: 6px; }
+.lead-edit-form > label.checkbox { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; font-weight: 400; color: var(--text); }
+.detail-row:has(.select-wrap) .detail-label,
+.detail-row:has(input) .detail-label { padding-top: 10px; }
+/* The edit form's checkbox takes the same redrawn pattern as the
+   wizard/scoring checkboxes (real input, Royal fill + check). */
+.lead-edit-form .checkbox input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none;
+  width: 18px; height: 18px; flex: none; margin: 0; padding: 0;
+  border: 1.5px solid var(--border-strong); border-radius: 5px;
+  background-color: var(--surface); cursor: pointer;
+  transition: background-color 180ms ease-out, border-color 180ms ease-out, box-shadow 180ms ease-out;
+}
+.lead-edit-form .checkbox:hover input[type="checkbox"] { border-color: var(--royal); }
+.lead-edit-form .checkbox input[type="checkbox"]:checked {
+  background-color: var(--royal); border-color: var(--royal);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  background-size: 12px 12px; background-position: center; background-repeat: no-repeat;
+}
+.lead-edit-form .checkbox input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--azure); outline-offset: 2px;
+}
 /* Stage rename rows keep their compact height; same radius tier. */
 .stage-row input { border-radius: 8px; }
 .stage-count { font-variant-numeric: tabular-nums; }
@@ -961,12 +1007,22 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
   letter-spacing: 0.6px; color: var(--royal-dark);
 }
 
-/* Danger zone at the very bottom of the panel */
+/* Danger zone at the very bottom of the panel: a quiet red zone —
+   hairline red ring on the soft red wash, red title, nothing else.
+   The delete row carries just its button (the confirm modal owns
+   the explanation). */
 .detail-danger-wrap { padding: 18px 24px 0; }
+.detail-danger-wrap > section {
+  border: 1px solid #f3c1bd; background: var(--red-soft);
+  border-radius: 16px; padding: 14px 16px;
+}
 .detail-danger-wrap h3 {
   color: var(--red); margin: 0 0 10px; font-size: 12.5px; font-weight: 600;
   text-transform: uppercase; letter-spacing: 0.6px;
 }
+.detail-danger-wrap .section-toggle { color: var(--red); }
+.detail-danger-wrap .section-toggle:hover { color: var(--red); }
+.detail-danger-wrap .detail-row { border-bottom: 0; padding-bottom: 2px; }
 
 /* Email compose (contact section) */
 .mail-compose { margin-top: 14px; border-top: 1px dashed var(--border); padding-top: 12px; }
@@ -1196,6 +1252,21 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 .cal-appt-name { font-size: 13px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-appt-biz { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-week-empty { text-align: center; color: var(--hairline); font-size: 12px; padding-top: 4px; }
+
+/* Next steps on the calendar: the appointment shapes, one treatment
+   apart — surface fill with a hairline ring and the task icon, never
+   the Royal wash, so the two kinds read apart at a glance. */
+.calendar-chip-step { background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); }
+.calendar-chip-step:hover { background: var(--fog); }
+.calendar-cell-selected .calendar-chip-step { background: var(--surface); }
+.calendar-chip-ico { flex: 0 0 auto; align-self: center; color: var(--royal); }
+.cal-appt-step { background: var(--surface); }
+.cal-appt-ico { vertical-align: -2px; margin-right: 4px; color: var(--royal); }
+.step-ico {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; flex: none; border-radius: 50%;
+  background: var(--fog); border: 1px solid var(--border); color: var(--royal);
+}
 
 .cal-day-item { display: flex; gap: 16px; margin-bottom: 8px; }
 .cal-day-item:last-child { margin-bottom: 0; }

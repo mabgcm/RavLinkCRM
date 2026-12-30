@@ -19,10 +19,15 @@
  *             render time by summaryI18n pattern 11, which resolves
  *             each key through the panel's field.* labels
  *
- * `current.nextStepAt` and `form.nextStepAt` are "yyyy-mm-dd" strings
- * ("" when unset) — the caller converts the stored Timestamp to that
- * shape. A changed date is returned as a Date at 12:00 UTC so the
- * Toronto calendar day survives the Firestore round-trip.
+ * `current.nextStepAt` and `form.nextStepAt` are date strings (""
+ * when unset) — the caller converts the stored Timestamp to that
+ * shape. Two shapes are accepted: the edit form's and stage prompt's
+ * "yyyy-mm-dd" (a change is returned as a Date at 12:00 UTC so the
+ * Toronto calendar day survives the Firestore round-trip) and the
+ * detail panel quick editor's "yyyy-mm-ddThh:mm" Toronto wall clock
+ * (converted exactly like appointmentAt). Both sides are compared as
+ * instants (parseNextStepAt), so the two shapes never produce a
+ * phantom change against each other.
  *
  * `appointmentAt` follows the same string-compare shape but NOT the
  * noon-UTC rule: an appointment has a real time of day, so the form
@@ -125,6 +130,22 @@ function formDateTime(v) {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+/**
+ * Parse a nextStepAt input string to epoch ms (or null): "yyyy-mm-dd"
+ * anchors at 12:00 UTC (the date-only convention), "yyyy-mm-ddThh:mm"
+ * is Toronto wall clock (formDateTime). "" / malformed → null.
+ */
+function parseNextStepAt(v) {
+  const s = str(v);
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const d = formDate(s);
+    return d ? d.getTime() : null;
+  }
+  const d = formDateTime(s);
+  return d ? d.getTime() : null;
+}
+
 /** Convert one raw form value to its stored shape. */
 function convert(key, form) {
   switch (key) {
@@ -166,13 +187,22 @@ export function buildLeadEdit(current, form) {
   const changed = [];
 
   for (const key of EDITABLE_FIELDS) {
-    if (key === "nextStepAt" || key === "appointmentAt") {
-      // Dates compare as input strings (yyyy-mm-dd / yyyy-mm-ddThh:mm);
+    if (key === "nextStepAt") {
+      // Compared as instants: the form may carry either the date-only
+      // shape or a Toronto datetime (see parseNextStepAt); only a real
+      // change writes, as the instant the input denotes.
+      const nextMs = parseNextStepAt(form.nextStepAt);
+      if (nextMs !== parseNextStepAt(current.nextStepAt)) {
+        fields.nextStepAt = nextMs == null ? null : new Date(nextMs);
+        changed.push(key);
+      }
+      continue;
+    }
+    if (key === "appointmentAt") {
+      // Datetimes compare as input strings (yyyy-mm-ddThh:mm);
       // only a real change writes, converted by the field's own rule.
-      if (str(form[key]) !== str(current[key])) {
-        fields[key] = key === "nextStepAt"
-          ? formDate(str(form.nextStepAt))
-          : formDateTime(str(form.appointmentAt));
+      if (str(form.appointmentAt) !== str(current.appointmentAt)) {
+        fields.appointmentAt = formDateTime(str(form.appointmentAt));
         changed.push(key);
       }
       continue;

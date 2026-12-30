@@ -339,6 +339,19 @@ function resolveStage(helpers, id) {
 export function translateSummary(summary, lang, helpers = {}) {
   if (!summary || typeof summary !== "string") return summary || "";
   const pack = PACKS[lang];
+
+  // Pattern 11 runs BEFORE the no-pack early return: the stored line
+  // is composed from raw field keys ("Edited: nextStep."), and English
+  // — which has no pack and otherwise passes text through — must still
+  // resolve those keys through the panel's field labels instead of
+  // showing developer-speak. The English output keeps the stored
+  // skeleton, with human labels in place of the keys.
+  const editedMatch = summary.match(RE_EDITED);
+  if (editedMatch) {
+    const labels = editedMatch[1].split(", ").map((k) => resolveField(helpers, k));
+    return pack ? pack.edited(labels.join(", ")) : `Edited: ${labels.join(", ")}.`;
+  }
+
   if (!pack) return summary;
 
   if (summary === OPT_OUT_EN) return pack.optedOut;
@@ -379,12 +392,6 @@ export function translateSummary(summary, lang, helpers = {}) {
 
   m = summary.match(RE_EMAIL_SENT);
   if (m) return pack.emailSent(m[1]);
-
-  m = summary.match(RE_EDITED);
-  if (m) {
-    const labels = m[1].split(", ").map((k) => resolveField(helpers, k));
-    return pack.edited(labels.join(", "));
-  }
 
   if (summary === NEXTSTEP_DUE_EN) return pack.nextStepDueTitle;
 

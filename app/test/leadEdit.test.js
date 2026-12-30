@@ -130,6 +130,31 @@ test("nextStepAt compares as a date string and writes a noon-UTC Date", () => {
   assert.equal(cleared.fields.nextStepAt, null);
 });
 
+test("nextStepAt accepts the quick editor's Toronto datetime shape", () => {
+  // Winter (EST, UTC-5): 09:30 typed in Toronto is 14:30 UTC — the
+  // entered wall-clock time is honoured, like appointmentAt.
+  const set = buildLeadEdit(CURRENT, { ...FORM, nextStepAt: "2027-01-05T09:30" });
+  assert.deepEqual(set.changed, ["nextStepAt"]);
+  assert.ok(set.fields.nextStepAt instanceof Date);
+  assert.equal(set.fields.nextStepAt.toISOString(), "2027-01-05T14:30:00.000Z");
+
+  // The two shapes compare as instants: a date-only value (noon UTC)
+  // equals the same Toronto morning written as a datetime (07:00 EST
+  // = 12:00 UTC), in both directions — no phantom change.
+  const cur = { ...CURRENT, nextStepAt: "2027-01-05" };
+  assert.deepEqual(buildLeadEdit(cur, { ...FORM, nextStepAt: "2027-01-05T07:00" }).changed, []);
+  const curDt = { ...CURRENT, nextStepAt: "2027-01-05T07:00" };
+  assert.deepEqual(buildLeadEdit(curDt, { ...FORM, nextStepAt: "2027-01-05" }).changed, []);
+
+  // Clearing from the datetime shape clears the stored value.
+  const cleared = buildLeadEdit(
+    { ...CURRENT, nextStepAt: "2027-01-05T09:30" },
+    { ...FORM, nextStepAt: "" }
+  );
+  assert.deepEqual(cleared.changed, ["nextStepAt"]);
+  assert.equal(cleared.fields.nextStepAt, null);
+});
+
 test("appointmentAt compares as a Toronto datetime string and stores the exact entered time", () => {
   // Winter (EST, UTC-5): 15:00 typed in Toronto is 20:00 UTC — the
   // entered wall-clock time is kept as-is, NOT noon-anchored like

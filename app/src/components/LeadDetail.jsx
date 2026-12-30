@@ -7,9 +7,9 @@ import {
 import {
   subscribeActivities, subscribeCalls, fetchTranscript, fetchTranslations,
   addNote, markOptOut, moveStage, editLead, deleteLead, fmtDateTime,
-  leadDateInputValue, leadDateTimeInputValue, toDate, sendLeadEmail,
+  leadDateInputValue, leadDateTimeInputValue, sendLeadEmail,
 } from "../lib/leads";
-import { useLang, labelOr, LANGUAGES, intlLocale } from "../lib/i18n";
+import { useLang, labelOr, LANGUAGES } from "../lib/i18n";
 import { uxT } from "../lib/i18nUx";
 import { googleCalendarTemplateUrl, buildSingleEventIcs } from "../lib/calendarSync";
 import { translateReason } from "../lib/reasonI18n";
@@ -24,6 +24,20 @@ function Row({ label, children }) {
       <span className="detail-label">{label}</span>
       <span className="detail-value">{children || "—"}</span>
     </div>
+  );
+}
+
+/**
+ * A select in the panel's control language (form pass): native
+ * browser chrome off, Lucide chevron in a wrapper span — the same
+ * .select-wrap treatment Settings and the stage manager use.
+ */
+function PanelSelect(props) {
+  return (
+    <span className="select-wrap">
+      <select {...props} />
+      <ChevronDown className="select-chevron" size={16} strokeWidth={1.8} aria-hidden />
+    </span>
   );
 }
 
@@ -425,6 +439,13 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
   // the raw stored value — saving without editing never writes a
   // translation back over the stored default.
   const [nextStepDirty, setNextStepDirty] = useState(false);
+  // The quick editor's date half: a datetime-local value in Toronto
+  // wall clock (leadDateTimeInputValue), saved together with the text
+  // into nextStepAt (leadEdit accepts both the date-only and the
+  // datetime shape and compares them as instants).
+  const [nextStepAtInput, setNextStepAtInput] = useState(() =>
+    leadDateTimeInputValue(lead.nextStepAt)
+  );
   const [lossReason, setLossReason] = useState(lead.lossReason || "");
 
   // ---- Full edit form: every stored field editable after the fact.
@@ -550,8 +571,9 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
   useEffect(() => {
     setNextStep(lead.nextStep || "");
     setNextStepDirty(false);
+    setNextStepAtInput(leadDateTimeInputValue(lead.nextStepAt));
     setLossReason(lead.lossReason || "");
-  }, [lead.id, lead.nextStep, lead.lossReason]);
+  }, [lead.id, lead.nextStep, lead.nextStepAt, lead.lossReason]);
 
   async function onAddNote(e) {
     e.preventDefault();
@@ -589,7 +611,15 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
   }
 
   async function saveNextStep() {
-    await quickEdit({ nextStep });
+    // Text and date save together into nextStep / nextStepAt.
+    // Clearing the text clears the date with it — a step that does
+    // not exist cannot sit on the calendar.
+    if (!nextStep.trim()) {
+      await quickEdit({ nextStep: "", nextStepAt: "" });
+      setNextStepAtInput("");
+    } else {
+      await quickEdit({ nextStep, nextStepAt: nextStepAtInput });
+    }
     setNextStepDirty(false);
   }
 
@@ -684,7 +714,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             <label>{t("form.email")}<input type="email" value={editForm.email} onChange={setField("email")} /></label>
             <label>
               {t("form.service")}
-              <select value={editForm.service} onChange={setField("service")}>
+              <PanelSelect value={editForm.service} onChange={setField("service")}>
                 <option value="">{t("selectPlaceholder")}</option>
                 {editForm.service && !SERVICES.some((s) => s.id === editForm.service) && (
                   <option value={editForm.service}>{editForm.service}</option>
@@ -692,11 +722,11 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                 {SERVICES.map((s) => (
                   <option key={s.id} value={s.id}>{labelOr(t, `service.${s.id}`, s.label)}</option>
                 ))}
-              </select>
+              </PanelSelect>
             </label>
             <label>
               {t("form.area")}
-              <select value={editForm.area} onChange={setField("area")}>
+              <PanelSelect value={editForm.area} onChange={setField("area")}>
                 <option value="">{t("selectPlaceholder")}</option>
                 {editForm.area && !SERVICE_AREAS.includes(editForm.area) && (
                   <option value={editForm.area}>{editForm.area}</option>
@@ -704,11 +734,11 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                 {SERVICE_AREAS.map((a) => (
                   <option key={a} value={a}>{a}</option>
                 ))}
-              </select>
+              </PanelSelect>
             </label>
             <label>
               {t("field.source")}
-              <select value={editForm.source} onChange={setField("source")}>
+              <PanelSelect value={editForm.source} onChange={setField("source")}>
                 <option value="">{t("selectPlaceholder")}</option>
                 {editForm.source && !SOURCES.some((s) => s.id === editForm.source) && (
                   <option value={editForm.source}>{editForm.source}</option>
@@ -716,58 +746,58 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                 {SOURCES.map((s) => (
                   <option key={s.id} value={s.id}>{labelOr(t, `source.${s.id}`, s.label)}</option>
                 ))}
-              </select>
+              </PanelSelect>
             </label>
             <label>{t("form.sourceDetail")}<input value={editForm.sourceDetail} onChange={setField("sourceDetail")} /></label>
             <label>
               {t("form.timing")}
-              <select value={editForm.timing} onChange={setField("timing")}>
+              <PanelSelect value={editForm.timing} onChange={setField("timing")}>
                 {TIMING_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>{labelOr(t, `timing.${opt.id}`, opt.label)}</option>
                 ))}
-              </select>
+              </PanelSelect>
             </label>
             <label>
               {t("form.decisionMaker")}
-              <select value={editForm.decisionMaker} onChange={setField("decisionMaker")}>
+              <PanelSelect value={editForm.decisionMaker} onChange={setField("decisionMaker")}>
                 <option value="">{t("form.unknown")}</option>
                 <option value="true">{t("yes")}</option>
                 <option value="access">{t("detail.hasAccess")}</option>
                 <option value="false">{t("no")}</option>
-              </select>
+              </PanelSelect>
             </label>
             <label>
               {t("form.budgetSignal")}
-              <select value={editForm.budgetSignal} onChange={setField("budgetSignal")}>
+              <PanelSelect value={editForm.budgetSignal} onChange={setField("budgetSignal")}>
                 <option value="unknown">{t("form.unknown")}</option>
                 <option value="yes">{t("form.budgetYes")}</option>
                 <option value="range">{t("form.budgetRange")}</option>
                 <option value="no">{t("form.budgetNo")}</option>
-              </select>
+              </PanelSelect>
             </label>
             <label>
               {t("form.urgency")}
-              <select value={editForm.urgency} onChange={setField("urgency")}>
+              <PanelSelect value={editForm.urgency} onChange={setField("urgency")}>
                 <option value="normal">{t("form.urgencyNormal")}</option>
                 <option value="soon">{t("form.urgencySoon")}</option>
                 <option value="urgent">{t("form.urgencyUrgent")}</option>
-              </select>
+              </PanelSelect>
             </label>
             <label>
               {t("form.score")}
-              <select value={editForm.score} onChange={setField("score")}>
+              <PanelSelect value={editForm.score} onChange={setField("score")}>
                 {["A", "B", "C"].map((s) => (
                   <option key={s} value={s}>{s}</option>
                 ))}
-              </select>
+              </PanelSelect>
             </label>
             <label>
               {t("form.owner")}
-              <select value={editForm.owner} onChange={setField("owner")}>
+              <PanelSelect value={editForm.owner} onChange={setField("owner")}>
                 {OWNERS.map((o) => (
                   <option key={o} value={o}>{o === "Unassigned" ? t("detail.unassigned") : o}</option>
                 ))}
-              </select>
+              </PanelSelect>
             </label>
             <label className="span2">{t("form.scoreReason")}<input value={editForm.scoreReason} onChange={setField("scoreReason")} placeholder={t("form.scoreReasonPlaceholder")} /></label>
             <label className="span2">{t("form.needSummary")}<textarea rows={3} value={editForm.summary} onChange={setField("summary")} /></label>
@@ -777,31 +807,31 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             <label>{t("field.appointmentLink")}<input value={editForm.appointmentLink} onChange={setField("appointmentLink")} placeholder="https://…" /></label>
             <label>
               {t("form.language")}
-              <select value={editForm.language} onChange={setField("language")}>
+              <PanelSelect value={editForm.language} onChange={setField("language")}>
                 <option value="EN">{t("leadLang.EN")}</option>
                 <option value="TR">{t("leadLang.TR")}</option>
-              </select>
+              </PanelSelect>
             </label>
             <label>
               {t("detail.consentBasis")}
-              <select value={editForm.consentBasis} onChange={setField("consentBasis")}>
+              <PanelSelect value={editForm.consentBasis} onChange={setField("consentBasis")}>
                 <option value="">{t("selectPlaceholder")}</option>
                 {editForm.consentBasis && !["reply", "express-marketing"].includes(editForm.consentBasis) && (
                   <option value={editForm.consentBasis}>{editForm.consentBasis}</option>
                 )}
                 <option value="reply">{t("consent.reply")}</option>
                 <option value="express-marketing">{t("consent.express-marketing")}</option>
-              </select>
+              </PanelSelect>
             </label>
             {lead.stage === "lost" && (
               <label>
                 {t("detail.lossReason")}
-                <select value={editForm.lossReason} onChange={setField("lossReason")}>
+                <PanelSelect value={editForm.lossReason} onChange={setField("lossReason")}>
                   <option value="">{t("selectPlaceholder")}</option>
                   {LOSS_REASONS.map((r) => (
                     <option key={r} value={r}>{labelOr(t, `loss.${r}`, r)}</option>
                   ))}
-                </select>
+                </PanelSelect>
               </label>
             )}
             <label className="checkbox span2">
@@ -827,7 +857,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
               {showReason(lead.scoreReason)}
             </Row>
             <Row label={t("detail.stage")}>
-              <select
+              <PanelSelect
                 value={lead.stage}
                 onChange={(e) => requestMove(e.target.value)}
               >
@@ -837,16 +867,16 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                 {stages.map((s) => (
                   <option key={s.id} value={s.id}>{s.label}</option>
                 ))}
-              </select>
+              </PanelSelect>
             </Row>
             {lead.stage === "lost" && (
               <Row label={t("detail.lossReason")}>
-                <select value={lossReason} onChange={(e) => saveLossReason(e.target.value)}>
+                <PanelSelect value={lossReason} onChange={(e) => saveLossReason(e.target.value)}>
                   <option value="">{t("selectPlaceholder")}</option>
                   {LOSS_REASONS.map((r) => (
                     <option key={r} value={r}>{labelOr(t, `loss.${r}`, r)}</option>
                   ))}
-                </select>
+                </PanelSelect>
               </Row>
             )}
             <Row label={t("detail.service")}>{labelOr(t, `service.${lead.service}`, serviceLabel(lead.service))}</Row>
@@ -857,14 +887,14 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             </Row>
             <Row label={t("detail.urgency")}>{labelOr(t, `urgency.${lead.urgency}`, lead.urgency)}</Row>
             <Row label={t("detail.owner")}>
-              <select
+              <PanelSelect
                 value={lead.owner || "Unassigned"}
                 onChange={(e) => quickEdit({ owner: e.target.value })}
               >
                 {OWNERS.map((o) => (
                   <option key={o} value={o}>{o === "Unassigned" ? t("detail.unassigned") : o}</option>
                 ))}
-              </select>
+              </PanelSelect>
             </Row>
             <Row label={t("detail.summary")}>
               {lead.summary ? (
@@ -877,26 +907,25 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
               ) : null}
             </Row>
             <Row label={t("detail.nextStep")}>
-              <span className="inline-edit">
+              <span className="inline-edit nextstep-edit">
                 <input
+                  className="nextstep-text"
                   value={nextStepDirty ? nextStep : translateNextStep(nextStep, lang)}
                   onChange={(e) => {
                     setNextStep(e.target.value);
                     setNextStepDirty(true);
                   }}
                 />
+                <input
+                  type="datetime-local"
+                  className="nextstep-date"
+                  aria-label={t("field.nextStepAt")}
+                  value={nextStepAtInput}
+                  onChange={(e) => setNextStepAtInput(e.target.value)}
+                />
                 <button className="btn btn-small" onClick={saveNextStep}>{t("save")}</button>
               </span>
             </Row>
-            {(lead.nextStep || lead.nextStepAt) && (
-              <Row label={t("field.nextStepAt")}>
-                {toDate(lead.nextStepAt) ? (
-                  toDate(lead.nextStepAt).toLocaleDateString(intlLocale(lang), { timeZone: "America/Toronto" })
-                ) : (
-                  <span className="muted">{t("detail.nextStepNoDate")}</span>
-                )}
-              </Row>
-            )}
             {lead.appointmentAt && <Row label={t("detail.appointment")}>{fmtDateTime(lead.appointmentAt, lang)}</Row>}
             {lead.appointmentLink && (
               <Row label={t("detail.calendar")}>
@@ -990,7 +1019,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
           )}
         </div>
 
-        <CollapsibleSection title={t("detail.activity")} defaultOpen className="timeline">
+        <CollapsibleSection title={t("detail.activity")} className="timeline">
           {(lead.score || lead.summary || lead.nextStep) && (
             <div className="detail-auto-summary">
               <div className="detail-auto-summary-title">{t("detail.autoSummary")}</div>
@@ -1061,8 +1090,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
             <Row label={t("detail.deleteLabel")}>
               <button className="btn btn-danger btn-small" onClick={askDelete}>
                 {t("detail.deleteLead")}
-              </button>{" "}
-              <span className="timeline-sub">{t("detail.deleteNote")}</span>
+              </button>
             </Row>
           </CollapsibleSection>
         </div>

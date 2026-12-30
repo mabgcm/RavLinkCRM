@@ -290,6 +290,17 @@ test("pattern 11: 'Edited: {fields}.' resolves field labels in every pack", () =
   // Without a fieldLabel helper the keys pass through unchanged.
   const bare = translateSummary("Edited: name.", "tr", helpers);
   assert.equal(bare, "Düzenlendi: name.");
-  // English (no pack) returns the stored string unchanged.
-  assert.equal(translateSummary("Edited: name, phone.", "en", h), "Edited: name, phone.");
+  // English (no pack) keeps the stored skeleton but STILL resolves
+  // the field labels — raw keys are developer-speak and the panel's
+  // own dictionary already has a label for every field.
+  assert.equal(translateSummary("Edited: name, phone.", "en", h), "Edited: Ad, Telefon.");
+  const hEn = {
+    ...helpers,
+    fieldLabel: (k) => ({ nextStep: "Next step", nextStepAt: "Next step date" })[k] || k,
+  };
+  assert.equal(translateSummary("Edited: nextStep.", "en", hEn), "Edited: Next step.");
+  assert.equal(
+    translateSummary("Edited: nextStep, nextStepAt.", "en", hEn),
+    "Edited: Next step, Next step date."
+  );
 });

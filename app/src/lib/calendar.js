@@ -68,16 +68,40 @@ export function appointmentsByDay(items) {
 }
 
 /**
+ * Group items by the local day of their nextStepAt, each day's list
+ * sorted by time ascending — the next-step twin of appointmentsByDay.
+ * Items without a valid nextStepAt are skipped. Returns
+ * { [dayKey]: item[] }.
+ */
+export function nextStepsByDay(items) {
+  const map = {};
+  if (!Array.isArray(items)) return map;
+  for (const item of items) {
+    if (!item) continue;
+    const key = dayKey(item.nextStepAt);
+    if (!key) continue;
+    if (!map[key]) map[key] = [];
+    map[key].push(item);
+  }
+  for (const key of Object.keys(map)) {
+    map[key].sort((a, b) => (timeMs(a.nextStepAt) ?? 0) - (timeMs(b.nextStepAt) ?? 0));
+  }
+  return map;
+}
+
+/**
  * Build the month grid for `year` / `month` (month is 0-based, like
  * Date). Returns an array of weeks; each week is 7 cells:
  *   { date: Date (local midnight), day: number, key: "YYYY-MM-DD",
- *     inMonth: boolean, isToday: boolean, appointments: item[] }
+ *     inMonth: boolean, isToday: boolean, appointments: item[],
+ *     nextSteps: item[] }
  * Leading/trailing cells from the neighbouring months are included so
  * every week is full. `byDay` is the map from appointmentsByDay()
  * (default: no appointments). `now` decides isToday (defaults to the
- * real today; pass a fixed value in tests).
+ * real today; pass a fixed value in tests). `stepsByDay` is the map
+ * from nextStepsByDay() (default: no next steps).
  */
-export function buildMonth(year, month, byDay = {}, now = new Date()) {
+export function buildMonth(year, month, byDay = {}, now = new Date(), stepsByDay = {}) {
   const first = new Date(year, month, 1);
   // Monday-start offset: Mon=0 … Sun=6 for the 1st of the month.
   const leadDays = (first.getDay() + 6) % 7;
@@ -97,6 +121,7 @@ export function buildMonth(year, month, byDay = {}, now = new Date()) {
       inMonth: date.getMonth() === month && date.getFullYear() === year,
       isToday: key === todayKey,
       appointments: byDay[key] || [],
+      nextSteps: stepsByDay[key] || [],
     };
     if (i % 7 === 0) weeks.push([]);
     weeks[weeks.length - 1].push(cell);
@@ -105,8 +130,8 @@ export function buildMonth(year, month, byDay = {}, now = new Date()) {
 }
 
 /** Convenience wrapper matching the buildMonth shape above. */
-export function monthMatrix(year, month, appointmentsMap = {}, now = new Date()) {
-  return buildMonth(year, month, appointmentsMap, now);
+export function monthMatrix(year, month, appointmentsMap = {}, now = new Date(), stepsByDay = {}) {
+  return buildMonth(year, month, appointmentsMap, now, stepsByDay);
 }
 
 /** { year, month } shifted by `delta` months (delta may be negative). */
@@ -128,11 +153,12 @@ export function shiftDays(dateLike, delta) {
 
 /**
  * Build the Monday–Sunday week containing `dateLike`: 7 cells shaped
- * like buildMonth's ({ date, day, key, isToday, appointments }) using
- * the same `byDay` map. `now` decides isToday (defaults to the real
- * today; pass a fixed value in tests).
+ * like buildMonth's ({ date, day, key, isToday, appointments,
+ * nextSteps }) using the same `byDay` map plus the optional
+ * `stepsByDay` map from nextStepsByDay(). `now` decides isToday
+ * (defaults to the real today; pass a fixed value in tests).
  */
-export function buildWeek(dateLike, byDay = {}, now = new Date()) {
+export function buildWeek(dateLike, byDay = {}, now = new Date(), stepsByDay = {}) {
   const baseMs = timeMs(dateLike);
   const base = baseMs == null ? new Date(timeMs(now) ?? Date.now()) : new Date(baseMs);
   const monday = new Date(
@@ -151,6 +177,7 @@ export function buildWeek(dateLike, byDay = {}, now = new Date()) {
       key,
       isToday: key === todayKey,
       appointments: byDay[key] || [],
+      nextSteps: stepsByDay[key] || [],
     });
   }
   return cells;

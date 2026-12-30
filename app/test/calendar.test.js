@@ -91,6 +91,43 @@ test("shiftDays moves by whole local days across month/year edges", async () => 
   assert.equal(shiftDays("nope", 1), null);
 });
 
+test("nextStepsByDay groups by local day of nextStepAt and sorts by time", async () => {
+  const { nextStepsByDay } = await import("../src/lib/calendar.js");
+  const items = [
+    { id: "late", nextStepAt: new Date(2026, 11, 25, 15) },
+    { id: "early", nextStepAt: new Date(2026, 11, 25, 9) },
+    { id: "apptOnly", appointmentAt: new Date(2026, 11, 25, 10) },
+    { id: "none", nextStepAt: null },
+    { id: "missing" },
+  ];
+  const byDay = nextStepsByDay(items);
+  assert.deepEqual(byDay["2026-12-25"].map((i) => i.id), ["early", "late"]);
+  assert.deepEqual(Object.keys(byDay), ["2026-12-25"]);
+  assert.deepEqual(nextStepsByDay(null), {});
+});
+
+test("buildMonth and buildWeek attach nextSteps alongside appointments", async () => {
+  const { buildMonth, buildWeek, appointmentsByDay, nextStepsByDay } = await import("../src/lib/calendar.js");
+  const leads = [
+    { id: "both", appointmentAt: new Date(2026, 11, 25, 10), nextStepAt: new Date(2026, 11, 25, 9) },
+    { id: "stepOnly", nextStepAt: new Date(2026, 11, 30, 14) },
+  ];
+  const byDay = appointmentsByDay(leads);
+  const stepsByDay = nextStepsByDay(leads);
+  const weeks = buildMonth(2026, 11, byDay, now, stepsByDay);
+  const dec25 = weeks.flat().find((c) => c.key === "2026-12-25");
+  assert.deepEqual(dec25.appointments.map((a) => a.id), ["both"]);
+  assert.deepEqual(dec25.nextSteps.map((a) => a.id), ["both"]);
+  // Without the steps map, cells default to no next steps.
+  const plain = buildMonth(2026, 11, byDay, now);
+  assert.deepEqual(plain.flat().find((c) => c.key === "2026-12-25").nextSteps, []);
+
+  const cells = buildWeek(new Date(2026, 11, 30, 12), byDay, new Date(2026, 11, 30, 12), stepsByDay);
+  const dec30 = cells.find((c) => c.key === "2026-12-30");
+  assert.deepEqual(dec30.nextSteps.map((a) => a.id), ["stepOnly"]);
+  assert.deepEqual(dec30.appointments, []);
+});
+
 test("buildWeek returns the Monday–Sunday week containing the date", async () => {
   const { buildWeek, appointmentsByDay } = await import("../src/lib/calendar.js");
   const byDay = appointmentsByDay([

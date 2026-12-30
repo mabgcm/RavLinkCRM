@@ -80,7 +80,7 @@ The CRM record. One record per person per tenant, across all channels.
 | `appointmentAt` | timestamp \| null | Booked call/meeting time |
 | `appointmentLink` | string | Calendar event link, if booked |
 | `nextStep` | string | **Required on open leads** — no lead is ownerless |
-| `nextStepAt` | timestamp \| null | When the next step is due (panel writes noon UTC of the picked day; all day math is America/Toronto) |
+| `nextStepAt` | timestamp \| null | When the next step is due (the edit form / stage prompt write noon UTC of the picked day; the detail panel's quick editor may write an exact Toronto wall-clock time; all day math is America/Toronto; dated next steps also render on the Calendar in every mode) |
 | `nextStepNotifiedFor` | string \| null | Toronto `yyyy-mm-dd` the next-step day alert was sent for. The sweep stamps it only after a real send; the panel clears it (null) whenever the step text or date changes, so an edited step re-alerts |
 | `owner` | string | `Matt` \| `Gizem` \| `Unassigned` |
 | `consentBasis` | string | `reply` (implied — they contacted us) \| `express-marketing` \| `none` (CASL record) |
