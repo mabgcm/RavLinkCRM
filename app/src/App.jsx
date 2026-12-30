@@ -321,7 +321,15 @@ export default function App() {
 
           <main className="main">
             {view === "today" && (
-              <TodayView leads={filtered} tenantId={tenantId} actorName={actorName} onOpen={setSelected} />
+              <TodayView
+                leads={filtered}
+                tenantId={tenantId}
+                actorName={actorName}
+                onOpen={setSelected}
+                stages={stages}
+                onNavigate={setView}
+                onQuickAdd={() => setShowForm(true)}
+              />
             )}
             {view === "board" && (
               <PipelineBoard

@@ -1,12 +1,29 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Plus, PhoneOutgoing, BarChart3, ClipboardList } from "lucide-react";
 import { subscribeTasks, completeTask, splitTasks } from "../lib/tasks";
 import { toDate, fmtDateTime } from "../lib/leads";
 import { useLang, intlLocale } from "../lib/i18n";
 import { translateSummary } from "../lib/summaryI18n";
+import {
+  firstNameOf,
+  greetingPeriod,
+  stageDistribution,
+  donutArcs,
+  dayCounts,
+  mergeAgenda,
+  weekStrip,
+} from "../lib/dashboard";
 import Avatar from "./Avatar";
 
 const STALE_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Quick-action icons: Lucide, the panel's single icon system —
+// 24px in these feature-card spots, uniform 1.8 stroke, currentColor.
+const IconPlus = () => <Plus size={24} strokeWidth={1.8} aria-hidden />;
+const IconPhone = () => <PhoneOutgoing size={24} strokeWidth={1.8} aria-hidden />;
+const IconChart = () => <BarChart3 size={24} strokeWidth={1.8} aria-hidden />;
+const IconClipboard = () => <ClipboardList size={24} strokeWidth={1.8} aria-hidden />;
 
 function startOfDay(d) {
   const x = new Date(d);
@@ -25,13 +42,26 @@ const ms = (v) => {
 const isClosed = (lead) => lead.stage === "won" || lead.stage === "lost";
 
 /**
- * "Today" screen (F4): everything that needs attention today, in five
- * sections — overdue tasks, today's tasks, today's appointments, leads
- * whose next step is due/overdue, and stale early-stage leads.
- * The tasks subscription lives here; leads arrive as a prop.
- * Props: { leads, tenantId, actorName, onOpen }.
+ * "Today" dashboard: greeting header, quick actions, the active
+ * pipeline donut + day stat tiles, then the full-width daily agenda
+ * (week strip, overdue tasks, the time-ordered mix of today's
+ * appointments and tasks), and finally the next-steps-due and stale
+ * sections the classic Today screen had. All derivations come from
+ * lib/dashboard.js + the original helpers below, so nothing the old
+ * screen showed or did is lost: tasks can still be completed and
+ * leads opened from every row.
+ * Props: { leads, tenantId, actorName, onOpen, stages, onNavigate,
+ *          onQuickAdd }.
  */
-export default function TodayView({ leads = [], tenantId, actorName, onOpen }) {
+export default function TodayView({
+  leads = [],
+  tenantId,
+  actorName,
+  onOpen,
+  stages,
+  onNavigate,
+  onQuickAdd,
+}) {
   const { t, lang } = useLang();
   const [tasks, setTasks] = useState([]);
   const [completingId, setCompletingId] = useState(null);
@@ -80,6 +110,21 @@ export default function TodayView({ leads = [], tenantId, actorName, onOpen }) {
       .sort((a, b) => (ms(a.lastActivityAt) ?? 0) - (ms(b.lastActivityAt) ?? 0));
   }, [leads, now]);
 
+  const counts = useMemo(() => dayCounts(leads, tasks, now), [leads, tasks, now]);
+  const distribution = useMemo(
+    () => stageDistribution(leads, stages),
+    [leads, stages]
+  );
+  const arcs = useMemo(
+    () => donutArcs(distribution.segments, distribution.total),
+    [distribution]
+  );
+  const agenda = useMemo(
+    () => mergeAgenda(appointments, todayTasks),
+    [appointments, todayTasks]
+  );
+  const week = useMemo(() => weekStrip(leads, now), [leads, now]);
+
   async function handleComplete(task) {
     if (!tenantId || completingId) return;
     setCompletingId(task.id);
@@ -95,11 +140,54 @@ export default function TodayView({ leads = [], tenantId, actorName, onOpen }) {
     }
   }
 
-  const timeFmt = new Intl.DateTimeFormat(intlLocale(lang), {
+  const locale = intlLocale(lang);
+  const timeFmt = new Intl.DateTimeFormat(locale, {
     hour: "numeric",
     minute: "2-digit",
     timeZone: "America/Toronto",
   });
+  const dateLine = new Intl.DateTimeFormat(locale, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "America/Toronto",
+  }).format(now);
+  const weekdayFmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
+
+  const firstName = firstNameOf(actorName);
+  const greeting = t(`dash.greet.${greetingPeriod(now)}`);
+
+  const quickActions = [
+    {
+      key: "new",
+      icon: <IconPlus />,
+      label: t("dash.qaNewLead"),
+      sub: t("dash.qaNewLeadSub"),
+      onClick: onQuickAdd,
+    },
+    {
+      key: "callback",
+      icon: <IconPhone />,
+      label: t("nav.callbackTest"),
+      sub: t("dash.qaCallbackSub"),
+      onClick: onNavigate ? () => onNavigate("callbackTest") : undefined,
+    },
+    {
+      key: "reports",
+      icon: <IconChart />,
+      label: t("nav.reports"),
+      sub: t("dash.qaReportsSub"),
+      onClick: onNavigate ? () => onNavigate("reports") : undefined,
+    },
+    {
+      key: "survey",
+      icon: <IconClipboard />,
+      label: t("nav.survey"),
+      sub: t("dash.qaSurveySub"),
+      onClick: onNavigate ? () => onNavigate("survey") : undefined,
+    },
+  ];
 
   function renderTask(task, overdueTask) {
     const lead = task.leadId ? leads.find((l) => l.id === task.leadId) : null;
@@ -164,51 +252,154 @@ export default function TodayView({ leads = [], tenantId, actorName, onOpen }) {
     );
   }
 
+  function appointmentRow(lead) {
+    // No time meta here: the agenda's time gutter already carries it.
+    return leadRow(lead, {
+      action: lead.appointmentLink ? (
+        <div className="lead-card-meta">
+          <a
+            href={lead.appointmentLink}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {t("today.joinMeeting")}
+          </a>
+        </div>
+      ) : null,
+    });
+  }
+
   return (
-    <div className="today-view">
-      <section className="today-card">
-        <h2 className="today-card-title">
-          {t("today.overdueTasks")} <span className="today-count">{overdue.length}</span>
+    <div className="today-view dash-view">
+      <header className="dash-greeting">
+        <h2 className="dash-greeting-title">
+          {greeting}
+          {firstName ? `, ${firstName}` : ""}
         </h2>
-        {overdue.length ? overdue.map((task) => renderTask(task, true)) : (
-          <p className="today-empty">{t("today.noOverdue")}</p>
-        )}
-      </section>
+        <p className="dash-date">{dateLine}</p>
+        <p className="dash-summary">
+          {t("dash.summary", {
+            appointments: counts.appointmentsToday,
+            tasks: todayTasks.length,
+            steps: counts.nextStepsDueToday,
+          })}
+        </p>
+      </header>
 
-      <section className="today-card">
-        <h2 className="today-card-title">
-          {t("today.todayTasks")} <span className="today-count">{todayTasks.length}</span>
-        </h2>
-        {todayTasks.length ? todayTasks.map((task) => renderTask(task, false)) : (
-          <p className="today-empty">{t("today.noTodayTasks")}</p>
-        )}
-      </section>
+      <div className="dash-quick">
+        {quickActions.map((qa) => (
+          <button key={qa.key} className="dash-qa" onClick={qa.onClick}>
+            <span className="dash-qa-icon">{qa.icon}</span>
+            <span className="dash-qa-text">
+              <span className="dash-qa-label">{qa.label}</span>
+              <span className="dash-qa-sub">{qa.sub}</span>
+            </span>
+          </button>
+        ))}
+      </div>
 
-      <section className="today-card">
+      <div className="dash-row">
+        <section className="today-card dash-pipeline">
+          <h2 className="today-card-title">{t("dash.pipelineTitle")}</h2>
+          <div className="dash-donut-wrap">
+            <div className="dash-donut">
+              <svg viewBox="0 0 168 168" className="dash-donut-svg" role="img">
+                <circle cx="84" cy="84" r="64" className="dash-donut-track" />
+                <g transform="rotate(-90 84 84)">
+                  {arcs.map((arc) => (
+                    <circle
+                      key={arc.id}
+                      cx="84"
+                      cy="84"
+                      r="64"
+                      pathLength="100"
+                      className="dash-donut-seg"
+                      stroke={arc.color}
+                      strokeDasharray={
+                        arcs.length === 1 ? "100 0" : `${Math.max(arc.frac - 1.4, 0.6)} ${100 - arc.frac + 1.4}`
+                      }
+                      strokeDashoffset={-arc.start}
+                    />
+                  ))}
+                </g>
+              </svg>
+              <div className="dash-donut-center">
+                <span className="dash-donut-total">{distribution.total}</span>
+                <span className="dash-donut-label">{t("dash.activeLeads")}</span>
+              </div>
+            </div>
+            <ul className="dash-legend">
+              {distribution.segments.map((seg) => (
+                <li key={seg.id} className={seg.count ? "" : "dash-legend-zero"}>
+                  <span className="dash-legend-dot" style={{ background: seg.color }} />
+                  <span className="dash-legend-label">{seg.label}</span>
+                  <span className="dash-legend-count">{seg.count}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        <div className="dash-stats">
+          <div className="dash-stat">
+            <span className="dash-stat-label">{t("dash.statNew")}</span>
+            <span className="dash-stat-value">{counts.newToday}</span>
+          </div>
+          <div className="dash-stat">
+            <span className="dash-stat-label">{t("today.appointments")}</span>
+            <span className="dash-stat-value">{counts.appointmentsToday}</span>
+          </div>
+          <div className="dash-stat">
+            <span className="dash-stat-label">{t("today.nextStepsDue")}</span>
+            <span className="dash-stat-value">{counts.nextStepsDueToday}</span>
+          </div>
+          <div className={`dash-stat${counts.overdue ? " dash-stat-alert" : ""}`}>
+            <span className="dash-stat-label">{t("dash.statOverdue")}</span>
+            <span className="dash-stat-value">{counts.overdue}</span>
+          </div>
+        </div>
+      </div>
+
+      <section className="today-card dash-agenda">
         <h2 className="today-card-title">
-          {t("today.appointments")} <span className="today-count">{appointments.length}</span>
+          {t("dash.agendaTitle")} <span className="today-count">{agenda.length + overdue.length}</span>
         </h2>
-        {appointments.length ? (
-          appointments.map((lead) => {
-            const d = toDate(lead.appointmentAt);
-            return leadRow(lead, {
-              meta: d ? timeFmt.format(d) : "",
-              action: lead.appointmentLink ? (
-                <div className="lead-card-meta">
-                  <a
-                    href={lead.appointmentLink}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {t("today.joinMeeting")}
-                  </a>
+        <div className="dash-week">
+          {week.map((day) => (
+            <div key={day.key} className={`dash-week-day${day.isToday ? " dash-week-today" : ""}`}>
+              <span className="dash-week-dow">{weekdayFmt.format(day.date)}</span>
+              <span className="dash-week-num">{day.dayNum}</span>
+              <span className={`dash-week-dot${day.hasAppointments ? "" : " dash-week-dot-off"}`} />
+            </div>
+          ))}
+        </div>
+        {overdue.length > 0 && (
+          <div className="dash-agenda-block">
+            <h3 className="dash-agenda-sub">
+              {t("today.overdueTasks")} <span className="today-count today-count-alert">{overdue.length}</span>
+            </h3>
+            {overdue.map((task) => renderTask(task, true))}
+          </div>
+        )}
+        {agenda.length ? (
+          <div className="dash-agenda-list">
+            {agenda.map((item) =>
+              item.kind === "appointment" ? (
+                <div className="dash-agenda-item" key={`a-${item.lead.id}`}>
+                  <span className="dash-agenda-time">{timeFmt.format(new Date(item.at))}</span>
+                  <div className="dash-agenda-body">{appointmentRow(item.lead)}</div>
                 </div>
-              ) : null,
-            });
-          })
+              ) : (
+                <div className="dash-agenda-item" key={`t-${item.task.id}`}>
+                  <span className="dash-agenda-time">{timeFmt.format(new Date(item.at))}</span>
+                  <div className="dash-agenda-body">{renderTask(item.task, false)}</div>
+                </div>
+              )
+            )}
+          </div>
         ) : (
-          <p className="today-empty">{t("today.noAppointments")}</p>
+          !overdue.length && <p className="today-empty dash-empty">{t("dash.noAgenda")}</p>
         )}
       </section>
 
