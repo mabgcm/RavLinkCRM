@@ -65,6 +65,18 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
     return subscribeGoogleSync(tenantId, setGoogle, () => {});
   }, [tenantId]);
 
+  // The regenerate-link confirmation is a modal (panel-standard
+  // confirm dialog), not an inline swap in the actions row: Escape
+  // cancels it, like the overlay click.
+  useEffect(() => {
+    if (!confirmingRegen) return undefined;
+    function onKey(e) {
+      if (e.key === "Escape" && !syncBusy) setConfirmingRegen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmingRegen, syncBusy]);
+
   async function connectGoogle() {
     setGoogleBusy(true);
     setGoogleNote("");
@@ -494,25 +506,36 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
                     {t("sync.enable")}
                   </button>
                 )}
-                {!confirmingRegen ? (
-                  <button className="btn" disabled={syncBusy} onClick={() => setConfirmingRegen(true)}>
-                    {t("sync.regenerate")}
-                  </button>
-                ) : (
-                  <>
-                    <span className="sync-warn">{t("sync.regenWarn")}</span>
-                    <button className="btn btn-danger" disabled={syncBusy} onClick={regenerate}>
-                      {t("sync.regenConfirm")}
-                    </button>
-                    <button className="btn" disabled={syncBusy} onClick={() => setConfirmingRegen(false)}>
-                      {t("sync.cancel")}
-                    </button>
-                  </>
-                )}
+                <button className="btn" disabled={syncBusy} onClick={() => setConfirmingRegen(true)}>
+                  {t("sync.regenerate")}
+                </button>
               </div>
             </>
           )}
         </section>
+      )}
+
+      {confirmingRegen && (
+        <div className="confirm-overlay" onClick={() => !syncBusy && setConfirmingRegen(false)}>
+          <div
+            className="confirm-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("sync.regenerate")}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3>{t("sync.regenerate")}</h3>
+            <p>{t("sync.regenWarn")}</p>
+            <div className="confirm-actions">
+              <button className="btn" disabled={syncBusy} onClick={() => setConfirmingRegen(false)} autoFocus>
+                {t("sync.cancel")}
+              </button>
+              <button className="btn btn-danger-solid" disabled={syncBusy} onClick={regenerate}>
+                {t("sync.regenConfirm")}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
 import { makeStageId } from "../lib/constants";
 import { saveTenantStages, reassignStageLeads } from "../lib/leads";
@@ -121,9 +121,25 @@ export function StageManagerPanel({ tenantId, stages, leads, onClose, onSaved, o
     }
   }
 
+  function cancelDelete() {
+    if (!busy) setDeleteTarget(null);
+  }
+
+  // The delete confirmation is a modal (panel-standard confirm dialog),
+  // not an inline swap of the panel content: Escape cancels it, like
+  // the overlay click. Re-registered when busy flips so the handler
+  // never acts on a stale busy flag.
+  useEffect(() => {
+    if (!deleteTarget) return undefined;
+    function onKey(e) {
+      if (e.key === "Escape" && !busy) setDeleteTarget(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [deleteTarget, busy]);
+
   return (
     <div className="stage-manager">
-      {!deleteTarget ? (
         <>
           <h3>{t("sm.title")}</h3>
           <p className="card-desc">{t("sm.intro")}</p>
@@ -170,44 +186,53 @@ export function StageManagerPanel({ tenantId, stages, leads, onClose, onSaved, o
             </span>
             <button type="submit" className="btn btn-primary" disabled={busy}>{t("sm.addStage")}</button>
           </form>
-          {error && <p className="confirm-error">{error}</p>}
+          {error && !deleteTarget && <p className="confirm-error">{error}</p>}
           {onClose && (
             <div className="confirm-actions">
               <button className="btn" onClick={onClose} disabled={busy}>{t("sm.done")}</button>
             </div>
           )}
         </>
-      ) : (
-        <>
-          <h3>{t("sm.deleteTitle", { label: deleteTarget.label })}</h3>
-          {countOf(deleteTarget.id) > 0 ? (
-            <>
-              <p>{t("sm.deleteHasLeads", { count: countOf(deleteTarget.id) })}</p>
-              <span className="select-wrap">
-                <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label={t("sm.moveLeadsAria")}>
-                  {stages
-                    .filter((s) => s.id !== deleteTarget.id)
-                    .map((s) => (
-                      <option key={s.id} value={s.id}>{s.label}</option>
-                    ))}
-                </select>
-                <ChevronDown className="select-chevron" size={16} strokeWidth={1.8} aria-hidden />
-              </span>
-            </>
-          ) : (
-            <p>{t("sm.deleteEmpty")}</p>
-          )}
-          {deleteTarget.id === "new" && (
-            <p className="confirm-error">{t("sm.newStageWarning")}</p>
-          )}
-          {error && <p className="confirm-error">{error}</p>}
-          <div className="confirm-actions">
-            <button className="btn" onClick={() => setDeleteTarget(null)} disabled={busy}>{t("cancel")}</button>
-            <button className="btn btn-danger-solid" onClick={confirmDelete} disabled={busy}>
-              {busy ? t("sm.deleting") : t("sm.deleteStageConfirm")}
-            </button>
+
+      {deleteTarget && (
+        <div className="confirm-overlay" onClick={cancelDelete}>
+          <div
+            className="confirm-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("sm.deleteTitle", { label: deleteTarget.label })}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3>{t("sm.deleteTitle", { label: deleteTarget.label })}</h3>
+            {countOf(deleteTarget.id) > 0 ? (
+              <>
+                <p>{t("sm.deleteHasLeads", { count: countOf(deleteTarget.id) })}</p>
+                <span className="select-wrap">
+                  <select value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label={t("sm.moveLeadsAria")} autoFocus>
+                    {stages
+                      .filter((s) => s.id !== deleteTarget.id)
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>{s.label}</option>
+                      ))}
+                  </select>
+                  <ChevronDown className="select-chevron" size={16} strokeWidth={1.8} aria-hidden />
+                </span>
+              </>
+            ) : (
+              <p>{t("sm.deleteEmpty")}</p>
+            )}
+            {deleteTarget.id === "new" && (
+              <p className="confirm-error">{t("sm.newStageWarning")}</p>
+            )}
+            {error && <p className="confirm-error">{error}</p>}
+            <div className="confirm-actions">
+              <button className="btn" onClick={cancelDelete} disabled={busy} autoFocus={countOf(deleteTarget.id) === 0}>{t("cancel")}</button>
+              <button className="btn btn-danger-solid" onClick={confirmDelete} disabled={busy}>
+                {busy ? t("sm.deleting") : t("sm.deleteStageConfirm")}
+              </button>
+            </div>
           </div>
-        </>
+        </div>
       )}
     </div>
   );
