@@ -1,5 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { appointmentsByDay, buildMonth, shiftMonth, dayKey } from "../lib/calendar";
+import {
+  ChevronLeft,
+  ChevronRight,
+  CalendarDays,
+  CalendarRange,
+  CalendarClock,
+} from "lucide-react";
+import {
+  appointmentsByDay,
+  buildMonth,
+  buildWeek,
+  shiftMonth,
+  shiftDays,
+  dayKey,
+} from "../lib/calendar";
 import {
   toDate,
   subscribeCalendarSync,
@@ -126,11 +140,19 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
   const today = useMemo(() => new Date(), []);
   const [cursor, setCursor] = useState({ year: today.getFullYear(), month: today.getMonth() });
   const [selectedKey, setSelectedKey] = useState(() => dayKey(today));
+  const [mode, setMode] = useState("month");
 
   const byDay = useMemo(() => appointmentsByDay(leads), [leads]);
   const weeks = useMemo(
     () => buildMonth(cursor.year, cursor.month, byDay, today),
     [cursor, byDay, today]
+  );
+  // The focus date every mode agrees on: the selected day. Week and
+  // day modes are built around it; month mode around `cursor`.
+  const focusDate = useMemo(() => new Date(`${selectedKey}T12:00:00`), [selectedKey]);
+  const weekCells = useMemo(
+    () => buildWeek(focusDate, byDay, today),
+    [focusDate, byDay, today]
   );
 
   const locale = intlLocale(lang);
@@ -153,89 +175,218 @@ export default function CalendarView({ leads = [], tenantId, onOpen }) {
     minute: "2-digit",
     timeZone: "America/Toronto",
   });
+  const weekDayFmt = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" });
+  const weekTitle = weekCells.length
+    ? `${weekDayFmt.format(weekCells[0].date)} – ${weekDayFmt.format(weekCells[6].date)}, ${weekCells[6].date.getFullYear()}`
+    : "";
+  const dayTitle = new Intl.DateTimeFormat(locale, {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  }).format(focusDate);
+  const title = mode === "month" ? monthLabel : mode === "week" ? weekTitle : dayTitle;
 
+  function selectDay(key, syncCursor = false) {
+    if (!key) return;
+    setSelectedKey(key);
+    if (syncCursor) {
+      const d = new Date(`${key}T12:00:00`);
+      setCursor({ year: d.getFullYear(), month: d.getMonth() });
+    }
+  }
   function go(delta) {
-    setCursor((c) => shiftMonth(c.year, c.month, delta));
+    if (mode === "month") {
+      setCursor((c) => shiftMonth(c.year, c.month, delta));
+      return;
+    }
+    const next = shiftDays(focusDate, delta * (mode === "week" ? 7 : 1));
+    if (next) selectDay(dayKey(next), true);
   }
   function goToday() {
     setCursor({ year: today.getFullYear(), month: today.getMonth() });
     setSelectedKey(dayKey(today));
   }
+  function switchMode(next) {
+    setMode(next);
+    if (next === "month") {
+      setCursor({ year: focusDate.getFullYear(), month: focusDate.getMonth() });
+    }
+  }
+
+  const MODES = [
+    { id: "month", icon: CalendarDays, label: t("calendar.viewMonth") },
+    { id: "week", icon: CalendarRange, label: t("calendar.viewWeek") },
+    { id: "day", icon: CalendarClock, label: t("calendar.viewDay") },
+  ];
+
+  function appointmentRow(lead, { hideTime = false } = {}) {
+    const d = toDate(lead.appointmentAt);
+    const meta = [
+      hideTime ? "" : d ? timeFmt.format(d) : "",
+      lead.businessName || "",
+    ].filter(Boolean).join(" · ");
+    return (
+      <div className="task-row" key={lead.id} onClick={() => onOpen && onOpen(lead)}>
+        <Avatar name={lead.name} businessName={lead.businessName} size={30} />
+        <div className="task-main">
+          <div className="task-title">{lead.name || t("card.unnamed")}</div>
+          {meta && <div className="task-meta">{meta}</div>}
+        </div>
+        {lead.appointmentLink && (
+          <a
+            className="btn btn-small"
+            href={lead.appointmentLink}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {t("calendar.openLink")}
+          </a>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="calendar-view">
       <div className="calendar-head">
-        <button className="btn btn-small" onClick={() => go(-1)} aria-label={t("calendar.prevMonth")}>
-          ← {t("calendar.prevMonth")}
+        <button className="btn btn-small cal-nav-btn" onClick={() => go(-1)} aria-label={t("calendar.prev")}>
+          <ChevronLeft size={16} strokeWidth={1.8} aria-hidden /> {t("calendar.prev")}
         </button>
-        <h2 className="calendar-title">{monthLabel}</h2>
+        <h2 className="calendar-title">{title}</h2>
         <button className="btn btn-small" onClick={goToday}>{t("calendar.today")}</button>
-        <button className="btn btn-small" onClick={() => go(1)} aria-label={t("calendar.nextMonth")}>
-          {t("calendar.nextMonth")} →
+        <button className="btn btn-small cal-nav-btn" onClick={() => go(1)} aria-label={t("calendar.next")}>
+          {t("calendar.next")} <ChevronRight size={16} strokeWidth={1.8} aria-hidden />
         </button>
-      </div>
-
-      <div className="calendar-grid" role="grid">
-        {weekdayLabels.map((label, i) => (
-          <div className="calendar-dow" key={i}>{label}</div>
-        ))}
-        {weeks.flat().map((cell) => (
-          <button
-            key={cell.key}
-            className={[
-              "calendar-cell",
-              cell.inMonth ? "" : "calendar-cell-out",
-              cell.isToday ? "calendar-cell-today" : "",
-              cell.key === selectedKey ? "calendar-cell-selected" : "",
-            ].filter(Boolean).join(" ")}
-            onClick={() => setSelectedKey(cell.key)}
-          >
-            <span className="calendar-day-num">{cell.day}</span>
-            {cell.appointments.length > 0 && (
-              <span className="calendar-dots">
-                {cell.appointments.slice(0, 3).map((a) => (
-                  <span className="calendar-dot" key={a.id} />
-                ))}
-                <span className="calendar-count">{cell.appointments.length}</span>
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      <section className="today-card calendar-day-list">
-        <h2 className="today-card-title">{t("calendar.appointmentsOn", { date: selectedLabel })}</h2>
-        {selected.length ? (
-          selected.map((lead) => {
-            const d = toDate(lead.appointmentAt);
+        <div className="cal-switch" role="group" aria-label={t("calendar.viewLabel")}>
+          {MODES.map((m) => {
+            const Icon = m.icon;
             return (
-              <div className="task-row" key={lead.id} onClick={() => onOpen && onOpen(lead)}>
-                <Avatar name={lead.name} businessName={lead.businessName} size={30} />
-                <div className="task-main">
-                  <div className="task-title">{lead.name || t("card.unnamed")}</div>
-                  <div className="task-meta">
-                    {d ? timeFmt.format(d) : ""}
-                    {lead.businessName ? ` · ${lead.businessName}` : ""}
-                  </div>
-                </div>
-                {lead.appointmentLink && (
-                  <a
-                    className="btn btn-small"
-                    href={lead.appointmentLink}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {t("calendar.openLink")}
-                  </a>
+              <button
+                key={m.id}
+                className={`cal-switch-btn${mode === m.id ? " active" : ""}`}
+                onClick={() => switchMode(m.id)}
+                aria-pressed={mode === m.id}
+              >
+                <Icon size={16} strokeWidth={1.8} aria-hidden /> {m.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {mode === "month" && (
+        <div className="calendar-grid" role="grid">
+          {weekdayLabels.map((label, i) => (
+            <div className="calendar-dow" key={i}>{label}</div>
+          ))}
+          {weeks.flat().map((cell) => (
+            <button
+              key={cell.key}
+              className={[
+                "calendar-cell",
+                cell.inMonth ? "" : "calendar-cell-out",
+                cell.isToday ? "calendar-cell-today" : "",
+                cell.key === selectedKey ? "calendar-cell-selected" : "",
+              ].filter(Boolean).join(" ")}
+              onClick={() => setSelectedKey(cell.key)}
+            >
+              <span className="calendar-day-num">{cell.day}</span>
+              {cell.appointments.length > 0 && (
+                <span className="calendar-chips">
+                  {cell.appointments.slice(0, 3).map((a) => {
+                    const d = toDate(a.appointmentAt);
+                    return (
+                      <span
+                        key={a.id}
+                        className="calendar-chip"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (onOpen) onOpen(a);
+                        }}
+                      >
+                        <span className="calendar-chip-time">{d ? timeFmt.format(d) : ""}</span>
+                        <span className="calendar-chip-name">{a.name || t("card.unnamed")}</span>
+                      </span>
+                    );
+                  })}
+                  {cell.appointments.length > 3 && (
+                    <span className="calendar-more">
+                      {t("calendar.moreCount", { n: cell.appointments.length - 3 })}
+                    </span>
+                  )}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {mode === "week" && (
+        <div className="cal-week">
+          {weekCells.map((cell) => (
+            <div
+              key={cell.key}
+              className={[
+                "cal-week-col",
+                cell.isToday ? "cal-week-today" : "",
+                cell.key === selectedKey ? "cal-week-selected" : "",
+              ].filter(Boolean).join(" ")}
+            >
+              <button className="cal-week-head" onClick={() => selectDay(cell.key, true)}>
+                <span className="cal-week-dow">{weekdayLabels[(cell.date.getDay() + 6) % 7]}</span>
+                <span className="cal-week-num">{cell.day}</span>
+              </button>
+              <div className="cal-week-body">
+                {cell.appointments.length ? (
+                  cell.appointments.map((lead) => {
+                    const d = toDate(lead.appointmentAt);
+                    return (
+                      <button key={lead.id} className="cal-appt" onClick={() => onOpen && onOpen(lead)}>
+                        <span className="cal-appt-time">{d ? timeFmt.format(d) : ""}</span>
+                        <span className="cal-appt-name">{lead.name || t("card.unnamed")}</span>
+                        {lead.businessName && <span className="cal-appt-biz">{lead.businessName}</span>}
+                      </button>
+                    );
+                  })
+                ) : (
+                  <span className="cal-week-empty">—</span>
                 )}
               </div>
-            );
-          })
-        ) : (
-          <p className="today-empty">{t("calendar.noAppointments")}</p>
-        )}
-      </section>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {mode === "day" && (
+        <section className="today-card cal-day">
+          {selected.length ? (
+            selected.map((lead) => {
+              const d = toDate(lead.appointmentAt);
+              return (
+                <div className="cal-day-item" key={lead.id}>
+                  <span className="cal-day-time">{d ? timeFmt.format(d) : ""}</span>
+                  <div className="cal-day-body">{appointmentRow(lead, { hideTime: true })}</div>
+                </div>
+              );
+            })
+          ) : (
+            <p className="today-empty">{t("calendar.noAppointments")}</p>
+          )}
+        </section>
+      )}
+
+      {mode !== "day" && (
+        <section className="today-card calendar-day-list">
+          <h2 className="today-card-title">{t("calendar.appointmentsOn", { date: selectedLabel })}</h2>
+          {selected.length ? (
+            selected.map((lead) => appointmentRow(lead))
+          ) : (
+            <p className="today-empty">{t("calendar.noAppointments")}</p>
+          )}
+        </section>
+      )}
 
       {tenantId && sync && (
         <section className="today-card calendar-sync">

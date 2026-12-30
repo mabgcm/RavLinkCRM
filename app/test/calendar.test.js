@@ -75,3 +75,42 @@ test("shiftMonth crosses year boundaries both ways", () => {
   assert.deepEqual(shiftMonth(2026, 5, 0), { year: 2026, month: 5 });
   assert.deepEqual(shiftMonth(2026, 5, 12), { year: 2027, month: 5 });
 });
+
+test("shiftDays moves by whole local days across month/year edges", async () => {
+  const { shiftDays } = await import("../src/lib/calendar.js");
+  const d = shiftDays(new Date(2026, 11, 30, 15, 45), 3);
+  assert.equal(d.getFullYear(), 2027);
+  assert.equal(d.getMonth(), 0);
+  assert.equal(d.getDate(), 2);
+  assert.equal(d.getHours(), 0);
+  const back = shiftDays(new Date(2027, 0, 2), -7);
+  assert.equal(back.getFullYear(), 2026);
+  assert.equal(back.getMonth(), 11);
+  assert.equal(back.getDate(), 26);
+  assert.equal(shiftDays(null, 1), null);
+  assert.equal(shiftDays("nope", 1), null);
+});
+
+test("buildWeek returns the Monday–Sunday week containing the date", async () => {
+  const { buildWeek, appointmentsByDay } = await import("../src/lib/calendar.js");
+  const byDay = appointmentsByDay([
+    { id: "mon", appointmentAt: new Date(2026, 11, 28, 9) },
+    { id: "wed", appointmentAt: new Date(2026, 11, 30, 14) },
+    { id: "sun", appointmentAt: new Date(2027, 0, 3, 10) },
+    { id: "outside", appointmentAt: new Date(2027, 0, 4, 10) },
+  ]);
+  // Wednesday 30 Dec 2026 → Mon 28 Dec 2026 … Sun 3 Jan 2027.
+  const cells = buildWeek(new Date(2026, 11, 30, 12), byDay, new Date(2026, 11, 30, 12));
+  assert.equal(cells.length, 7);
+  assert.deepEqual(
+    cells.map((c) => c.key),
+    ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"]
+  );
+  assert.deepEqual(cells.map((c) => c.appointments.map((a) => a.id)), [["mon"], [], ["wed"], [], [], [], ["sun"]]);
+  assert.equal(cells[2].isToday, true);
+  assert.equal(cells.filter((c) => c.isToday).length, 1);
+  // A Sunday belongs to the week that started the previous Monday.
+  const sundayWeek = buildWeek(new Date(2027, 0, 3, 9), {}, new Date(2026, 11, 30));
+  assert.equal(sundayWeek[0].key, "2026-12-28");
+  assert.equal(sundayWeek[6].key, "2027-01-03");
+});

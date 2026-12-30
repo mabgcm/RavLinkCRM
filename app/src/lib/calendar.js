@@ -114,3 +114,44 @@ export function shiftMonth(year, month, delta) {
   const d = new Date(year, month + delta, 1);
   return { year: d.getFullYear(), month: d.getMonth() };
 }
+
+/**
+ * The date `delta` days after the given date-like value, at local
+ * midnight (negative delta goes back). Null for unusable input.
+ */
+export function shiftDays(dateLike, delta) {
+  const ms = timeMs(dateLike);
+  if (ms == null) return null;
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + delta);
+}
+
+/**
+ * Build the Monday–Sunday week containing `dateLike`: 7 cells shaped
+ * like buildMonth's ({ date, day, key, isToday, appointments }) using
+ * the same `byDay` map. `now` decides isToday (defaults to the real
+ * today; pass a fixed value in tests).
+ */
+export function buildWeek(dateLike, byDay = {}, now = new Date()) {
+  const baseMs = timeMs(dateLike);
+  const base = baseMs == null ? new Date(timeMs(now) ?? Date.now()) : new Date(baseMs);
+  const monday = new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate() - ((base.getDay() + 6) % 7)
+  );
+  const todayKey = dayKey(now);
+  const cells = [];
+  for (let i = 0; i < 7; i += 1) {
+    const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+    const key = dayKeyOf(date.getFullYear(), date.getMonth(), date.getDate());
+    cells.push({
+      date,
+      day: date.getDate(),
+      key,
+      isToday: key === todayKey,
+      appointments: byDay[key] || [],
+    });
+  }
+  return cells;
+}
