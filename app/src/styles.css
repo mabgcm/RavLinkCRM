@@ -400,8 +400,8 @@ label.checkbox input { width: auto; }
   background: var(--fog); border: 1px solid var(--border); border-radius: 999px; padding: 1px 6px;
 }
 .stage-add-form { display: flex; gap: 6px; align-items: stretch; flex-wrap: wrap; }
-.confirm-card .stage-add-form input { flex: 1 1 160px; min-width: 0; margin-bottom: 0; }
-.confirm-card .stage-add-form select { width: auto; max-width: 100%; min-width: 0; margin-bottom: 0; }
+.stage-add-form input { flex: 1 1 160px; min-width: 0; margin-bottom: 0; }
+.stage-add-form select { width: auto; max-width: 100%; min-width: 0; margin-bottom: 0; }
 
 /* ------------------------------------------------------- scoring settings */
 .scoring-settings { max-width: 480px; }
@@ -674,6 +674,19 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
    three-up stats grid is its own. */
 .callback-stats { grid-template-columns: repeat(3, 1fr); }
 
+/* ---------------------------------------------------------- settings */
+/* Every owner-customisable setting in one place: the shared stage
+   manager and scoring form embedded as cards (they keep their dialog
+   h3 look), plus the wizard-style profile / notification forms. */
+.settings-view { display: flex; flex-direction: column; gap: 14px; max-width: 880px; }
+.settings-intro { color: var(--muted); font-size: 14px; margin: 0; }
+.settings-card h3 { margin: 0 0 8px; color: var(--ink); font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.settings-card .stage-manager { max-width: none; }
+.settings-card .wizard-fields { margin-bottom: 0; }
+.settings-save-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.settings-saved { color: var(--green, #16ca2e); font-size: 13.5px; font-weight: 500; }
+.settings-saved-row { margin: 10px 0 0; }
+
 /* ---------------------------------------------------------- calendar */
 .calendar-view { max-width: 880px; }
 .calendar-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -713,7 +726,7 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 .sync-manual .sync-url-label { margin-top: 2px; }
 
 @media (max-width: 720px) {
-  .today-view, .reports-view, .calendar-view, .survey-view { max-width: 100%; }
+  .today-view, .reports-view, .calendar-view, .survey-view, .settings-view { max-width: 100%; }
   .today-card { padding: 13px 12px; }
   .task-row { flex-wrap: wrap; }
   .task-actions { width: 100%; }

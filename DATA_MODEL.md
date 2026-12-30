@@ -23,8 +23,8 @@ One doc per business. Created in the console (or by an admin script), never by t
 | `sector` | string | Optional — the business's sector, collected by the setup wizard (display/intake context only) |
 | `serviceAreas` | string[] | Controlled list used by the scoring gate, e.g. `["Toronto","Barrie","Vaughan", …]` |
 | `services` | string[] | Controlled list of sellable service ids (see `app/src/lib/constants.js`) |
-| `stages` | array | Optional — the tenant's custom pipeline columns `[{id, label}]`, edited from the panel's stage manager. Absent/empty → the built-in defaults. Panel members may update ONLY this field and `scoring` (firestore.rules) |
-| `scoring` | map | Optional — the owner's lead-scoring overrides, edited from the panel's Lead scoring dialog. Shape + semantics in the Scoring gate section below. Absent → built-in defaults |
+| `stages` | array | Optional — the tenant's custom pipeline columns `[{id, label}]`, edited from the panel's stage manager (Settings screen section; the same manager also opens from the pipeline board's ⚙ chip). Absent/empty → the built-in defaults. Panel members may update ONLY this field and `scoring` (firestore.rules) |
+| `scoring` | map | Optional — the owner's lead-scoring overrides, edited from the panel's Lead scoring form (Settings screen section; the same form also opens as a dialog from the pipeline board). Shape + semantics in the Scoring gate section below. Absent → built-in defaults |
 | `businessHours` | string | Optional — free-text working hours from the setup wizard, e.g. `"Mon–Fri 9:00–18:00"` (display only) |
 | `notifySmsTo` | string (E.164) | Optional override; falls back to function env |
 | `notifyEmailTo` | string | Optional override; falls back to function env |
@@ -34,6 +34,9 @@ Panel members may update the tenant doc's panel-managed field set —
 `stages`, `scoring`, and the setup-wizard business fields (`name`,
 `sector`, `serviceAreas`, `services`, `businessHours`, `notifySmsTo`,
 `notifyEmailTo`, `notifyPrefs`) — and nothing else (firestore.rules).
+All of these are gathered on the panel's Settings screen
+(`app/src/components/SettingsView.jsx`: stage manager, business
+profile, notifications, lead scoring sections).
 | `createdAt` | timestamp | |
 
 ## `users/{uid}`
