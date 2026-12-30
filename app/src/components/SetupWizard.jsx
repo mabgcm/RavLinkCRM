@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Check } from "lucide-react";
 import {
   saveSetupState,
   saveTenantBusinessSettings,
@@ -228,7 +229,7 @@ export default function SetupWizard({
         </div>
         <h3 className="wizard-step-title">
           {t(`wizard.step.${stepId}`)}
-          {stepDone && <span className="wizard-done-badge">✓ {t("setup.done")}</span>}
+          {stepDone && <span className="wizard-done-badge"><Check size={14} strokeWidth={1.8} aria-hidden /> {t("setup.done")}</span>}
         </h3>
 
         {stepId === "profile" && (

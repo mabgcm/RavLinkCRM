@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Check } from "lucide-react";
 import {
   saveSetupState,
   saveTenantBusinessSettings,
@@ -88,7 +89,7 @@ export default function SettingsView({ tenantId, tenantInfo, scoring, stages, le
             markSetupDone("stages");
           }}
         />
-        {stagesSaved && <p className="settings-saved settings-saved-row">✓ {t("settings.saved")}</p>}
+        {stagesSaved && <p className="settings-saved settings-saved-row"><Check size={14} strokeWidth={1.8} aria-hidden /> {t("settings.saved")}</p>}
       </section>
 
       <ProfileSection tenantId={tenantId} tenantInfo={tenantInfo} />
@@ -104,7 +105,7 @@ export default function SettingsView({ tenantId, tenantInfo, scoring, stages, le
           scoring={scoring}
           onSaved={() => flash(setScoringSaved)}
         />
-        {scoringSaved && <p className="settings-saved settings-saved-row">✓ {t("settings.saved")}</p>}
+        {scoringSaved && <p className="settings-saved settings-saved-row"><Check size={14} strokeWidth={1.8} aria-hidden /> {t("settings.saved")}</p>}
       </section>
     </div>
   );
@@ -260,7 +261,7 @@ function ProfileSection({ tenantId, tenantInfo }) {
             <button type="submit" className="btn btn-primary" disabled={busy}>
               {busy ? t("saving") : t("save")}
             </button>
-            {saved && <span className="settings-saved">✓ {t("settings.saved")}</span>}
+            {saved && <span className="settings-saved"><Check size={14} strokeWidth={1.8} aria-hidden /> {t("settings.saved")}</span>}
           </div>
         </form>
       )}
@@ -383,7 +384,7 @@ function NotificationsSection({ tenantId, tenantInfo, onConfigured }) {
             <button type="submit" className="btn btn-primary" disabled={busy}>
               {busy ? t("saving") : t("save")}
             </button>
-            {saved && <span className="settings-saved">✓ {t("settings.saved")}</span>}
+            {saved && <span className="settings-saved"><Check size={14} strokeWidth={1.8} aria-hidden /> {t("settings.saved")}</span>}
           </div>
         </form>
       )}

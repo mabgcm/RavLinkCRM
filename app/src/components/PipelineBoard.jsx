@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ArrowRight, SlidersHorizontal } from "lucide-react";
 import { STAGES, serviceLabel, sourceLabel, stageColor } from "../lib/constants";
 import { leadAge, moveStage, toDate, fetchLeadsCsv } from "../lib/leads";
 import { useLang, labelOr, intlLocale } from "../lib/i18n";
@@ -71,7 +72,7 @@ export function LeadCard({ lead, onOpen, dragging, onDragBegin, onDragFinish }) 
       </div>
       {lead.nextStep && (
         <div className="lead-card-next">
-          → {t("card.next")} {translateNextStep(lead.nextStep, lang)}
+          <span className="inline-ico"><ArrowRight size={14} strokeWidth={1.8} aria-hidden /></span> {t("card.next")} {translateNextStep(lead.nextStep, lang)}
           {toDate(lead.nextStepAt) ? (
             <span className="lead-card-next-date">
               {" · "}
@@ -276,7 +277,7 @@ export default function PipelineBoard({ leads, tenantId, actorName, onOpen, stag
           );
         })}
         <button className="board-chip board-chip-add" onClick={() => setShowManager(true)} aria-label={t("board.manageStagesAria")}>
-          ⚙
+          <SlidersHorizontal size={18} strokeWidth={1.8} aria-hidden />
         </button>
         <button className="board-chip" onClick={() => setShowScoring(true)}>
           {t("scoring.title")}

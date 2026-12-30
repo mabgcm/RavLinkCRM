@@ -107,6 +107,11 @@ label.checkbox input { width: auto; }
 .btn-ghost { border-color: transparent; background: transparent; box-shadow: none; }
 .btn-ghost:hover { border-color: transparent; background: var(--fog); color: var(--text); }
 .btn-small { padding: 5px 12px; font-size: 13px; }
+/* Square icon-only button (Lucide glyph centred, fixed 30px box so
+   icon buttons align in rows regardless of the icon they carry). */
+.btn-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; flex: none; }
+/* Inline Lucide icon sitting on a text baseline (card next-step arrows). */
+.inline-ico { display: inline-flex; vertical-align: -2px; }
 .btn-block { width: 100%; }
 .btn-danger { color: var(--red); border-color: #f3c1bd; background: #fff; }
 .btn-danger:hover { border-color: var(--coral); color: var(--red); background: var(--red-soft); }
@@ -183,7 +188,7 @@ label.checkbox input { width: auto; }
 }
 .side-nav button:hover { background: var(--wash); color: var(--royal); }
 .side-nav button.active { background: var(--wash); color: var(--royal); }
-.nav-ico { font-size: 14px; width: 18px; text-align: center; }
+.nav-ico { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex: none; }
 .nav-count {
   margin-left: auto; background: var(--fog); color: var(--slate);
   border-radius: 999px; font-size: 12px; font-weight: 600; padding: 1px 8px;
@@ -319,7 +324,7 @@ label.checkbox input { width: auto; }
 .detail-title { display: flex; align-items: center; gap: 13px; min-width: 0; }
 .detail-head h2 { margin: 0; color: var(--ink); font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
 .detail-sub { color: var(--muted); font-size: 13px; margin-top: 2px; word-break: break-word; }
-.detail-close { font-size: 15px; padding: 6px 10px; }
+.detail-close { display: inline-flex; align-items: center; justify-content: center; padding: 6px; }
 
 /* Stage tracker under the detail header (segmented progress bar). */
 .stage-tracker {
@@ -609,7 +614,7 @@ label.checkbox input { width: auto; }
 .wizard-progress { height: 4px; background: var(--wash); border-radius: 999px; margin: 10px 0 4px; overflow: hidden; }
 .wizard-progress-bar { height: 100%; background: var(--royal); border-radius: 999px; transition: width 0.2s ease; }
 .wizard-step-title { display: flex; align-items: center; gap: 8px; }
-.wizard-done-badge { font-size: 12px; font-weight: 500; color: var(--green, #16ca2e); }
+.wizard-done-badge { font-size: 12px; font-weight: 500; color: var(--green, #16ca2e); display: inline-flex; align-items: center; gap: 4px; }
 .wizard-fields { display: grid; gap: 12px; margin-bottom: 12px; }
 .wizard-fields > label { display: grid; gap: 5px; font-size: 13px; font-weight: 500; color: var(--text); }
 .wizard-group-label { display: block; font-size: 13px; font-weight: 500; color: var(--text); margin-bottom: 6px; }
@@ -623,6 +628,7 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 .view-tab {
   border: 1px solid var(--border); background: var(--surface); color: var(--text);
   border-radius: 999px; padding: 7px 14px; cursor: pointer; font-weight: 500; font-size: 13.5px;
+  display: inline-flex; align-items: center; gap: 6px;
   transition: border-color 0.15s, background 0.15s, color 0.15s;
 }
 .view-tab:hover { border-color: var(--royal); color: var(--royal); }
@@ -684,7 +690,7 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 .settings-card .stage-manager { max-width: none; }
 .settings-card .wizard-fields { margin-bottom: 0; }
 .settings-save-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
-.settings-saved { color: var(--green, #16ca2e); font-size: 13.5px; font-weight: 500; }
+.settings-saved { color: var(--green, #16ca2e); font-size: 13.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 5px; }
 .settings-saved-row { margin: 10px 0 0; }
 
 /* ---------------------------------------------------------- calendar */
@@ -774,7 +780,7 @@ div.field-invalid, .wizard-checks.field-invalid { border: 1px solid var(--coral)
 .setup-dismiss { margin-left: auto; }
 .setup-steps { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .setup-step { display: flex; align-items: center; gap: 8px; font-size: 14px; flex-wrap: wrap; }
-.setup-step-mark { color: var(--royal); font-weight: 600; }
+.setup-step-mark { color: var(--royal); display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex: none; }
 .setup-step-done { color: var(--muted); }
 .setup-step-done .setup-step-mark { color: var(--mint); }
 .setup-step-btn {

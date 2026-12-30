@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
+import {
+  LayoutDashboard, SquareKanban, List, BarChart3, CalendarDays,
+  ClipboardList, PhoneOutgoing, Settings,
+} from "lucide-react";
 import { auth, db } from "./firebase-config";
 import { subscribeLeads, subscribeTenantStages, subscribeTenantScoring, subscribeTenantInfo, saveUserLanguage } from "./lib/leads";
 import { STAGES } from "./lib/constants";
@@ -253,30 +257,30 @@ export default function App() {
           </div>
           <nav className="side-nav">
             <button className={view === "today" ? "active" : ""} onClick={() => setView("today")}>
-              <span className="nav-ico">◉</span> {t("nav.today")}
+              <span className="nav-ico"><LayoutDashboard size={20} strokeWidth={1.8} aria-hidden /></span> {t("nav.today")}
             </button>
             <button className={view === "board" ? "active" : ""} onClick={() => setView("board")}>
-              <span className="nav-ico">▦</span> {t("nav.pipeline")}
+              <span className="nav-ico"><SquareKanban size={20} strokeWidth={1.8} aria-hidden /></span> {t("nav.pipeline")}
               <span className="nav-count">{leads.length}</span>
             </button>
             <button className={view === "list" ? "active" : ""} onClick={() => setView("list")}>
-              <span className="nav-ico">☰</span> {t("nav.allLeads")}
+              <span className="nav-ico"><List size={20} strokeWidth={1.8} aria-hidden /></span> {t("nav.allLeads")}
               <span className="nav-count">{leads.length}</span>
             </button>
             <button className={view === "reports" ? "active" : ""} onClick={() => setView("reports")}>
-              <span className="nav-ico">▥</span> {t("nav.reports")}
+              <span className="nav-ico"><BarChart3 size={20} strokeWidth={1.8} aria-hidden /></span> {t("nav.reports")}
             </button>
             <button className={view === "calendar" ? "active" : ""} onClick={() => setView("calendar")}>
-              <span className="nav-ico">▤</span> {t("nav.calendar")}
+              <span className="nav-ico"><CalendarDays size={20} strokeWidth={1.8} aria-hidden /></span> {t("nav.calendar")}
             </button>
             <button className={view === "survey" ? "active" : ""} onClick={() => setView("survey")}>
-              <span className="nav-ico">✎</span> {t("nav.survey")}
+              <span className="nav-ico"><ClipboardList size={20} strokeWidth={1.8} aria-hidden /></span> {t("nav.survey")}
             </button>
             <button className={view === "callbackTest" ? "active" : ""} onClick={() => setView("callbackTest")}>
-              <span className="nav-ico">☎</span> {t("nav.callbackTest")}
+              <span className="nav-ico"><PhoneOutgoing size={20} strokeWidth={1.8} aria-hidden /></span> {t("nav.callbackTest")}
             </button>
             <button className={view === "settings" ? "active" : ""} onClick={() => setView("settings")}>
-              <span className="nav-ico">⚙</span> {t("nav.settings")}
+              <span className="nav-ico"><Settings size={20} strokeWidth={1.8} aria-hidden /></span> {t("nav.settings")}
             </button>
           </nav>
           <div className="sidebar-foot">

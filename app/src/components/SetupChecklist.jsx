@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Check, Circle, X } from "lucide-react";
 import { subscribeSetupState, saveSetupState } from "../lib/leads";
 import { useLang } from "../lib/i18n";
 import { uxT } from "../lib/i18nUx";
@@ -152,17 +153,19 @@ export default function SetupChecklist({
         </button>
         <button
           type="button"
-          className="btn btn-ghost btn-small setup-dismiss"
+          className="btn btn-ghost btn-small btn-icon setup-dismiss"
           onClick={dismiss}
           aria-label={t("setup.dismiss")}
         >
-          ✕
+          <X size={16} strokeWidth={1.8} aria-hidden />
         </button>
       </div>
       <ol className="setup-steps">
         {steps.map((step) => (
           <li key={step.id} className={`setup-step${step.done ? " setup-step-done" : ""}`}>
-            <span className="setup-step-mark" aria-hidden="true">{step.done ? "✓" : "○"}</span>
+            <span className="setup-step-mark" aria-hidden="true">{step.done
+              ? <Check size={14} strokeWidth={1.8} />
+              : <Circle size={14} strokeWidth={1.8} />}</span>
             {step.manual && !step.done ? (
               <button type="button" className="setup-step-btn" onClick={() => markDone(step.id)}>
                 {step.label}

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { STAGES, SOURCES, SCORES, serviceLabel, sourceLabel, stageLabel } from "../lib/constants";
 import { leadAge } from "../lib/leads";
 import { applyView, applyFilters } from "../lib/viewFilters";
@@ -48,7 +49,9 @@ export default function LeadList({ leads, onOpen, stages = STAGES }) {
           onClick={() => setFiltersOpen((o) => !o)}
           aria-expanded={filtersOpen}
         >
-          {t("views.moreFilters")} {filtersOpen ? "▴" : "▾"}
+          {t("views.moreFilters")} {filtersOpen
+            ? <ChevronUp size={16} strokeWidth={1.8} aria-hidden />
+            : <ChevronDown size={16} strokeWidth={1.8} aria-hidden />}
         </button>
       </div>
 

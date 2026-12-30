@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { ArrowRight, ChevronDown, ChevronRight, X } from "lucide-react";
 import {
   STAGES, OWNERS, LOSS_REASONS, SERVICES, SOURCES, SERVICE_AREAS, TIMING_OPTIONS,
   serviceLabel, sourceLabel, timingLabel, stageColor,
@@ -67,7 +68,7 @@ function StageTracker({ stages, currentId, onMove }) {
 
 /**
  * Collapsible detail section (P0): the heading is a <button> with a
- * ▸/▾ chevron; content renders only while open. Contact & consent and
+ * chevron; content renders only while open. Contact & consent and
  * the danger zone start closed; the activity timeline starts open.
  */
 function CollapsibleSection({ title, defaultOpen = false, className = "", children }) {
@@ -85,7 +86,9 @@ function CollapsibleSection({ title, defaultOpen = false, className = "", childr
           onClick={() => setOpen(!open)}
         >
           <span>{title}</span>
-          <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+          {open
+            ? <ChevronDown size={16} strokeWidth={1.8} aria-hidden />
+            : <ChevronRight size={16} strokeWidth={1.8} aria-hidden />}
         </button>
       </h3>
       {open && children}
@@ -660,7 +663,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
               </div>
             </div>
           </div>
-          <button className="btn btn-ghost detail-close" onClick={onClose} aria-label={t("close")}>✕</button>
+          <button className="btn btn-ghost detail-close" onClick={onClose} aria-label={t("close")}><X size={20} strokeWidth={1.8} aria-hidden /></button>
         </header>
 
         <StageTracker
@@ -1006,7 +1009,7 @@ export default function LeadDetail({ lead, tenantId, actorName, onClose, stages 
                 </div>
               )}
               {lead.nextStep && (
-                <div>→ {t("card.next")} {translateNextStep(lead.nextStep, lang)}</div>
+                <div><span className="inline-ico"><ArrowRight size={14} strokeWidth={1.8} aria-hidden /></span> {t("card.next")} {translateNextStep(lead.nextStep, lang)}</div>
               )}
             </div>
           )}

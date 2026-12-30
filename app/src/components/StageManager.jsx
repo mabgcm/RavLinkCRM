@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { makeStageId } from "../lib/constants";
 import { saveTenantStages, reassignStageLeads } from "../lib/leads";
 import { useLang } from "../lib/i18n";
@@ -139,8 +140,8 @@ export function StageManagerPanel({ tenantId, stages, leads, onClose, onSaved, o
                   aria-label={t("sm.stageNameAria")}
                 />
                 <span className="stage-count">{countOf(stage.id)}</span>
-                <button className="btn btn-small" onClick={() => reorder(i, -1)} disabled={busy || i === 0} aria-label={t("sm.moveUp")}>↑</button>
-                <button className="btn btn-small" onClick={() => reorder(i, 1)} disabled={busy || i === stages.length - 1} aria-label={t("sm.moveDown")}>↓</button>
+                <button className="btn btn-small btn-icon" onClick={() => reorder(i, -1)} disabled={busy || i === 0} aria-label={t("sm.moveUp")}><ArrowUp size={16} strokeWidth={1.8} aria-hidden /></button>
+                <button className="btn btn-small btn-icon" onClick={() => reorder(i, 1)} disabled={busy || i === stages.length - 1} aria-label={t("sm.moveDown")}><ArrowDown size={16} strokeWidth={1.8} aria-hidden /></button>
                 <button
                   className="btn btn-danger btn-small"
                   onClick={() => askDelete(stage)}
@@ -206,7 +207,7 @@ export function StageManagerPanel({ tenantId, stages, leads, onClose, onSaved, o
   );
 }
 
-/** Modal-dialog shape of the stage manager (pipeline board ⚙ chip). */
+/** Modal-dialog shape of the stage manager (pipeline board chip). */
 export default function StageManager({ tenantId, stages, leads, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   return (

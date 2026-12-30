@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { X } from "lucide-react";
 import { SERVICES, SERVICE_AREAS, TIMING_OPTIONS, OWNERS, SCORES } from "../lib/constants";
 import { createLead } from "../lib/leads";
 import { useLang, labelOr } from "../lib/i18n";
@@ -71,7 +72,7 @@ export default function LeadForm({ tenantId, actorName, onClose, onOpenLead }) {
       <div className="detail-panel form-panel" onClick={(e) => e.stopPropagation()}>
         <header className="detail-head">
           <h2>{t("form.title")}</h2>
-          <button className="btn btn-ghost" onClick={onClose} aria-label={t("close")}>✕</button>
+          <button className="btn btn-ghost detail-close" onClick={onClose} aria-label={t("close")}><X size={20} strokeWidth={1.8} aria-hidden /></button>
         </header>
 
         {duplicate && (
